@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# viva - launch [Title] through the VIva test harness.
+#
+# One command. On first run it provisions everything it needs under
+# ~/.local/share/viva (or $VIVA_HOME) and then launches the title.
+#
+#   ./viva /path/to/game-folder
+#   ./viva /path/to/game_folder/game_scarlett_master.exe
+#
+# Nothing is installed system-wide. Override with:
+#   VIVA_HOME     where Proton/LarpCity/prefix/cache live (default ~/.local/share/viva)
+#   VIVA_PROTON   use an existing Proton directory instead of downloading
+#   VIVA_LARP     use an existing "Larp" directory instead of downloading
+#   VIVA_FRAME_RATE  fps cap: 30 (default), 40 or 60
+set -uo pipefail
+
+PROTON_VER=GE-Proton11-17
+PROTON_URL="https://github.com/GloriousEggroll/proton-ge-custom/releases/download/${PROTON_VER}/${PROTON_VER}-x86_64.tar.gz"
+PROTON_SUM_URL="${PROTON_URL%/*}/${PROTON_VER}-x86_64.sha512sum"
+LARP_VER=v1.3.0
+LARP_URL="https://github.com/larpcity/larp/releases/download/${LARP_VER}/larp-${LARP_VER}-windows-FULL.zip"
+
+VIVA_HOME=${VIVA_HOME:-$HOME/.local/share/viva}
+PREFIX=$VIVA_HOME/prefix
+PROTON=${VIVA_PROTON:-$VIVA_HOME/proton/$PROTON_VER}
+LARP=${VIVA_LARP:-$VIVA_HOME/larp/Larp}
+CACHE=$VIVA_HOME/cache
+
+say() { printf '\033[1m[viva]\033[0m %s\n' "$*"; }
+die() { printf '\033[1;31m[viva] %s\033[0m\n' "$*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ---------------------------------------------------------------- argument
+TARGET=${1:-}
+[ -n "$TARGET" ] || die "usage: viva /path/to/game-folder-or-exe"
+[ -e "$TARGET" ] || die "no such path: $TARGET"
+
+if [ -d "$TARGET" ]; then
+  GAME_DIR=$(cd "$TARGET" && pwd)
+  EXE=$(find "$GAME_DIR" -maxdepth 2 -iname 'game_scarlett_master.exe' -print -quit)
+  [ -n "$EXE" ] || EXE=$(find "$GAME_DIR" -maxdepth 2 -iname '*.exe' -size +50M -printf '%s %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+  [ -n "$EXE" ] || die "no game executable found in $GAME_DIR"
+else
+  EXE=$(cd "$(dirname "$TARGET")" && pwd)/$(basename "$TARGET")
+  GAME_DIR=$(dirname "$EXE")
+fi
+say "title: $EXE"
+
+# ---------------------------------------------------------------- checks
+have tar || die "need 'tar'"
+if ! nvidia-smi >/dev/null 2>&1; then
+  say "warning: nvidia-smi failed. The title needs an NVIDIA GPU (DXR tier 1.1)."
+fi
+
+# ---------------------------------------------------------------- proton
+if [ ! -x "$PROTON/files/bin/wine" ]; then
+  say "provisioning Proton ($PROTON_VER, ~600 MB download, once)"
+  mkdir -p "$VIVA_HOME/proton" || die "cannot create $VIVA_HOME/proton"
+  TMP=$(mktemp -d)
+  if have curl; then curl -fL --retry 3 -o "$TMP/p.tar.gz" "$PROTON_URL" || die "download failed"
+  elif have wget; then wget -O "$TMP/p.tar.gz" "$PROTON_URL" || die "download failed"
+  else die "need curl or wget"; fi
+
+  if have curl; then curl -fsL -o "$TMP/p.sha512" "$PROTON_SUM_URL" 2>/dev/null; fi
+  if [ -s "$TMP/p.sha512" ]; then
+    EXPECT=$(cut -d' ' -f1 "$TMP/p.sha512")
+    GOT=$(sha512sum "$TMP/p.tar.gz" | cut -d' ' -f1)
+    [ "$EXPECT" = "$GOT" ] || die "checksum mismatch for Proton"
+    say "checksum ok"
+  fi
+  tar -xzf "$TMP/p.tar.gz" -C "$VIVA_HOME/proton" || die "extract failed"
+  rm -rf "$TMP"
+  [ -x "$PROTON/files/bin/wine" ] || die "Proton did not unpack as expected"
+fi
+
+# ---------------------------------------------------------------- larpcity
+if [ ! -f "$LARP/bin/larp.exe" ]; then
+  say "provisioning LarpCity ($LARP_VER, ~250 MB download, once)"
+  mkdir -p "$VIVA_HOME/larp" || die "cannot create $VIVA_HOME/larp"
+  TMP=$(mktemp -d)
+  if have curl; then curl -fL --retry 3 -o "$TMP/larp.zip" "$LARP_URL" || die "download failed"
+  elif have wget; then wget -O "$TMP/larp.zip" "$LARP_URL" || die "download failed"
+  else die "need curl or wget"; fi
+  have unzip || die "need 'unzip' to unpack LarpCity"
+  unzip -q "$TMP/larp.zip" -d "$VIVA_HOME/larp" || die "unzip failed"
+  rm -rf "$TMP"
+  [ -f "$LARP/bin/larp.exe" ] || die "LarpCity did not unpack as expected"
+fi
+
+# ---------------------------------------------------------------- env
+export WINEPREFIX=$PREFIX
+export PATH="$PROTON/files/bin:$PATH"
+export LD_LIBRARY_PATH="$PROTON/files/lib64:$PROTON/files/lib:${LD_LIBRARY_PATH:-}"
+export WINEDLLPATH="$PROTON/files/lib/wine"
+export WINEDEBUG=${WINEDEBUG:--all}
+export VKD3D_CONFIG=${VKD3D_CONFIG:-dxr}
+export WINEDLLOVERRIDES="mscoree,mshtml=;dxgi=n,b;d3d12=n,b;d3d12core=n,b"
+export LARP_PIPELINE_CACHE_DIR=${LARP_PIPELINE_CACHE_DIR:-$CACHE}
+export LARP_GPU_TIMING=${LARP_GPU_TIMING:-1}
+# show keyboard keys in the title's prompts instead of pad glyphs ("??")
+export LARP_PROMPTS=${LARP_PROMPTS:-keyboard}
+[ -n "${DISPLAY:-}" ] || export DISPLAY=:0
+mkdir -p "$CACHE"
+
+# ---------------------------------------------------------------- prefix
+SYS32=$PREFIX/drive_c/windows/system32
+if [ ! -d "$PREFIX/drive_c/windows" ]; then
+  say "creating the Wine prefix (once, takes a minute)"
+  "$PROTON/files/bin/wine" wineboot -u >/dev/null 2>&1
+  "$PROTON/files/bin/wineserver" -w 2>/dev/null
+  [ -d "$SYS32" ] || die "prefix creation failed"
+fi
+
+# ---------------------------------------------------------------- host DLLs
+# dxgi must be DXVK's; d3d12/d3d12core must be vkd3d-proton's. The layer's
+# own pipeline cache is keyed on vkd3d-proton's build, so these are copied
+# every run (cheap, and keeps a moved install correct).
+copy_if() { [ -f "$1" ] && cp -f "$1" "$2" 2>/dev/null; return 0; }
+DXVK="$PROTON/files/lib/wine/dxvk/x86_64-windows"
+VKD3D="$PROTON/files/lib/wine/x86_64-windows"
+DEFPFX="$PROTON/files/share/default_pfx/drive_c/windows/system32"
+copy_if "$DXVK/dxgi.dll"                 "$SYS32/dxgi.dll"
+copy_if "$VKD3D/d3d12.dll"               "$SYS32/d3d12.dll"
+copy_if "$VKD3D/d3d12core.dll"           "$SYS32/d3d12core.dll"
+copy_if "$DEFPFX/d3dcompiler_47.dll"     "$SYS32/d3dcompiler_47.dll"
+copy_if "$DEFPFX/libvkd3d-1.dll"         "$SYS32/libvkd3d-1.dll"
+copy_if "$DEFPFX/libvkd3d-shader-1.dll"  "$SYS32/libvkd3d-shader-1.dll"
+copy_if "$DEFPFX/libvkd3d-utils-1.dll"   "$SYS32/libvkd3d-utils-1.dll"
+[ -f "$LARP/bin/dxgi.dll" ] || copy_if "$DXVK/dxgi.dll" "$LARP/bin/dxgi.dll"
+
+# ---------------------------------------------------------------- settings
+[ -f "$LARP/controls.ini" ] || cp "$LARP/controls.example.ini" "$LARP/controls.ini" 2>/dev/null
+if [ -f "$LARP/options.ini" ] && [ -n "${VIVA_FRAME_RATE:-}" ]; then
+  sed -i "s/^frame_rate *=.*/frame_rate = $VIVA_FRAME_RATE/" "$LARP/options.ini"
+fi
+
+# ---------------------------------------------------------------- launch
+say "launching (Proton $PROTON_VER, prefix $PREFIX)"
+say "  cache: $CACHE   (first start verifies pipelines, this takes a while)"
+cd "$LARP/bin" || die "cannot enter $LARP/bin"
+
+if [ "${VIVA_NO_LAUNCH:-0}" = "1" ]; then
+  say "VIVA_NO_LAUNCH=1: bootstrap complete, not launching"
+  say "  proton: $PROTON"
+  say "  larp:   $LARP"
+  say "  prefix: $PREFIX"
+  say "  exe:    $EXE"
+  exit 0
+fi
+
+WINE_EXE="Z:$(printf '%s' "$EXE" | tr '/' '\\')"
+exec "$PROTON/files/bin/wine" larp.exe run "$WINE_EXE" --execute
