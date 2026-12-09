@@ -102,7 +102,8 @@ pub fn install(world: &World) -> Result<()> {
     let _ = MAIN_BASE.set(world.exe.base);
     TLS_TEMPLATES.get_or_init(|| std::sync::Mutex::new(Vec::new()));
     let mut index = 0usize;
-    for img in world.dlls.iter().chain(std::iter::once(&world.exe)) {
+    // Windows assigns the EXE's TLS index first (0), then the DLLs'.
+    for img in std::iter::once(&world.exe).chain(world.dlls.iter()) {
         if img.info.tls.is_some() {
             install_tls(img, teb, index)?;
             index += 1;

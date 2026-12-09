@@ -13,6 +13,7 @@ mod thunk;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result};
 use larp_pe::{ImageInfo, ImportSymbol};
@@ -53,6 +54,30 @@ pub struct World {
     pub dlls: Vec<LoadedImage>,
 }
 
+static THREAD_TLS: OnceLock<std::sync::Mutex<Vec<(usize, usize)>>> = OnceLock::new();
+static THREAD_DLLMAIN: OnceLock<std::sync::Mutex<Vec<(usize, usize)>>> = OnceLock::new();
+
+/// Run the title's TLS callbacks and DLL `DllMain`s for a newly created
+/// thread (`DLL_THREAD_ATTACH`), as the Windows loader does.
+pub fn notify_thread_attach() {
+    if let Some(list) = THREAD_TLS.get() {
+        for &(base, cb) in list.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            // SAFETY: TLS callback addresses from the image.
+            let f: unsafe extern "win64" fn(usize, u32, usize) -> i32 =
+                unsafe { std::mem::transmute(cb) };
+            let _ = unsafe { f(base, 2, 0) };
+        }
+    }
+    if let Some(list) = THREAD_DLLMAIN.get() {
+        for &(base, entry) in list.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            // SAFETY: DllMain address from the image.
+            let f: unsafe extern "win64" fn(usize, u32, usize) -> i32 =
+                unsafe { std::mem::transmute(entry) };
+            let _ = unsafe { f(base, 2, 0) };
+        }
+    }
+}
+
 /// Map the exe, map the DLLs it ships (transitively), bind every import.
 pub fn load(bytes: &[u8], exe_path: &Path) -> Result<World> {
     hle::set_exe_path(exe_path);
@@ -70,6 +95,23 @@ pub fn load(bytes: &[u8], exe_path: &Path) -> Result<World> {
     hle::register_image(world.exe.base, world.exe.size);
     for img in &world.dlls {
         hle::register_image(img.base, img.size);
+    }
+
+    let tls = THREAD_TLS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let dlm = THREAD_DLLMAIN.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    for img in world.dlls.iter().chain(std::iter::once(&world.exe)) {
+        if let Some(t) = &img.info.tls {
+            for &rva in &t.callback_rvas {
+                tls.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push((img.base, img.base + rva as usize));
+            }
+        }
+        if img.info.entry_rva != 0 {
+            dlm.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((img.base, img.base + img.info.entry_rva as usize));
+        }
     }
 
     for img in world.dlls.iter().chain(std::iter::once(&world.exe)) {

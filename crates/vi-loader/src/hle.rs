@@ -321,6 +321,7 @@ pub fn symbol(dll: &str, sym: &ImportSymbol) -> Option<usize> {
         "GetThreadPriority" => thread_priority_get as *const () as usize,
         "ResumeThread" => resume_thread as *const () as usize,
         "SuspendThread" => resume_thread as *const () as usize,
+        "OpenThread" => open_thread as *const () as usize,
         "GetThreadGroupAffinity" => get_thread_group_affinity as *const () as usize,
         "SetThreadGroupAffinity" => thread_priority_ok as *const () as usize,
         "GetActiveProcessorGroupCount" => one as *const () as usize,
@@ -2686,6 +2687,7 @@ unsafe extern "win64" fn create_thread(
 
     std::thread::spawn(move || {
         let _ = crate::teb::new_thread_teb();
+        crate::notify_thread_attach();
         // SAFETY: start is the title's thread entry (Windows x64 ABI).
         let f: unsafe extern "win64" fn(*mut u8) -> u32 = unsafe { std::mem::transmute(start) };
         let _ = unsafe { f(param_v as *mut u8) };
@@ -2699,6 +2701,12 @@ unsafe extern "win64" fn create_thread(
         *c = 1;
         o.sync.cv.notify_all();
     });
+
+    THREAD_HANDLES
+        .get_or_init(|| std::sync::Mutex::new(Vec::new()))
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((id, handle));
 
     if !tid_out.is_null() {
         // SAFETY: caller-provided out pointer.
@@ -2942,4 +2950,18 @@ unsafe extern "win64" fn dstorage_get_factory(_iid: *const u8, out: *mut *mut u8
     }
     // E_FAIL for now: report through XErrorReport rather than crash.
     0x8000_4005_u32 as i32
+}
+
+static THREAD_HANDLES: OnceLock<std::sync::Mutex<Vec<(u32, usize)>>> = OnceLock::new();
+
+unsafe extern "win64" fn open_thread(_access: u32, _inherit: i32, id: u32) -> usize {
+    let Some(list) = THREAD_HANDLES.get() else {
+        return 0;
+    };
+    list.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(tid, _)| *tid == id)
+        .map(|(_, h)| *h)
+        .unwrap_or(0)
 }

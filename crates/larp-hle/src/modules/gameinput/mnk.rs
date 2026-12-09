@@ -524,7 +524,7 @@ enum SprintMode {
     Click,
     /// The left stick held in while moving.
     HoldLs,
-    /// A tapped over and over while moving ([Title]'s way).
+    /// A tapped over and over while moving (GTA V's way).
     TapA,
     /// A held while moving.
     HoldA,

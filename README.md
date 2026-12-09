@@ -1,47 +1,37 @@
-# LINUX_REPLATFORM_X6
+# larp
 
-A native Linux re-platform of the Xbox Series compatibility layer ("the layer")
-that runs `game_scarlett_master.exe` from a game folder the user supplies.
-**No Wine at runtime.** Wine/Proton and `VIctory-xmem` are used only as a
-correctness oracle on a separate machine.
+A modified version of [VIctory](https://github.com/Marvisak/VIctory), a
+compatibility layer that runs an Xbox Series title natively on Windows from
+files the user supplies.
 
-## Read these first
+**This repository contains no game files, code or assets.** You need your own
+copy of the game. It is not affiliated with or endorsed by the game's
+developer or publisher.
 
-| File | What |
-|---|---|
-| `STATUS.md` | Where the project is today and the single next action |
-| `DECISIONS.md` | Locked decisions, with dates and rationale |
-| `docs/BOOT-PLAN.md` | **Start here** — the boot-first path (B0→B7) |
-| `docs/ARCHITECTURE.md` | Crate seams and contracts |
-| `docs/QUALITY-BAR.md` | What "good" means; the Q-gates |
-| `docs/NVIDIA-RT.md` | NVIDIA memory model + ray tracing plan |
-| `docs/PORT-VS-REWRITE.md` | What is ported vs replaced, and why |
-| `docs/BASELINE.md` | Survey of all 27 projects in `VI/` |
-| `docs/PROJECT-PLAN.md` | Full workstreams, milestones, compute plan |
-| `tasks/BACKLOG.md` | Prioritised task list |
-| `tasks/BOOT-CHECKLIST.md` | Live boot checklist |
+## Credits
 
-## Layout
+- **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and its
+  contributors is the base of everything here. Licensed GPL-3.0-or-later; so
+  is this fork.
+- **[XCL](https://github.com/ivall/xcl)** by ivall and its contributors
+  (GPL-2.0-only) was used as a reference for how the same title behaves under
+  another layer. Fixes inspired by it were written anew in VIctory's code.
+- **[Darner](https://git.gtahub.st/TrustNo1/Darner)** by TrustNo1 and its
+  contributors (GPL-3.0) is the source of the mouse and keyboard support:
+  the bindings, the 1:1 look hook and the map and menu hooks were ported
+  from its v2026.12.04.01 release.
 
-```
-LINUX_REPLATFORM_X6/
-├── docs/            design, plans, decisions
-├── apps/
-│   └── vi-launcher/ Tauri 2 GUI (buildable without a GPU)
-├── src/
-│   ├── runtime -> ../../cnf/src/v1    (larp fork; becomes the real fork at M1)
-│   └── README.md
-└── tasks/
+## Building
+
+Requirements: Windows 10/11 x64, Rust (pinned in `rust-toolchain.toml`), a
+C++17 compiler, and `dxc` (the one `DXC` names, else the newest of the Windows
+Kits, else `dxc` on the path).
+
+```powershell
+cargo build --release -p larp
+target\release\larp.exe run <game dir>\<the title's exe> --execute
 ```
 
-## The one-line strategy
+## License
 
-> **Port the behaviour, replace the bindings.** Boot first on the real
-> architecture, then climb the quality gates.
-
-## Blockers
-
-1. The game folder does not exist yet — `G6` is a FitGirl/FreeArc repack and
-   must be installed first (see `docs/BOOT-PLAN.md` B0).
-2. No GPU on this server: work up to device creation is CPU-only; Q2+ needs a
-   machine with an NVIDIA GPU.
+GPL-3.0-or-later. See [LICENSE](LICENSE).

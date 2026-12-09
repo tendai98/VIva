@@ -6,7 +6,7 @@
 //! Areas we have not ported return `NOT_SUPPORTED` and are logged.
 
 use std::ffi::{CStr, c_char, c_void};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 pub type HResult = i32;
 pub const S_OK: HResult = 0;
@@ -81,15 +81,66 @@ extern "win64" fn uninitialize_api_impl() {
 
 static QUERIED: Mutex<Vec<(Guid, Guid)>> = Mutex::new(Vec::new());
 
+#[repr(C)]
+struct AreaStub {
+    vtable: *const usize,
+}
+
+extern "win64" fn area_query(_this: *mut u8, _iid: *const Guid, out: *mut *mut u8) -> i32 {
+    if !out.is_null() {
+        unsafe { *out = _this };
+    }
+    0
+}
+extern "win64" fn area_ref(_this: *mut u8) -> u32 {
+    1
+}
+extern "win64" fn area_method(_this: *mut u8, _a: usize, _b: usize, _c: usize) -> i32 {
+    0
+}
+
+fn area_vtable() -> *const usize {
+    static V: OnceLock<Box<[usize; 32]>> = OnceLock::new();
+    let v = V.get_or_init(|| {
+        let mut a = [area_method as *const () as usize; 32];
+        a[0] = area_query as *const () as usize;
+        a[1] = area_ref as *const () as usize;
+        a[2] = area_ref as *const () as usize;
+        Box::new(a)
+    });
+    v.as_ptr()
+}
+
+fn area_object() -> *mut c_void {
+    static O: OnceLock<usize> = OnceLock::new();
+    let p = *O.get_or_init(|| {
+        let b = Box::new(AreaStub {
+            vtable: area_vtable(),
+        });
+        Box::into_raw(b) as usize
+    });
+    p as *mut c_void
+}
+
+const THREADING: Guid = Guid {
+    data1: 0x073b_7dcb,
+    data2: 0x1fcf,
+    data3: 0x4030,
+    data4: [0x94, 0xbe, 0xe3, 0xc9, 0xeb, 0x62, 0x34, 0x28],
+};
+
+const NETWORKING: Guid = Guid {
+    data1: 0x37e5_6907,
+    data2: 0x2f10,
+    data3: 0x41e8,
+    data4: [0xb7, 0x2f, 0x36, 0xed, 0xb1, 0x85, 0x33, 0x1a],
+};
+
 unsafe extern "win64" fn query_api_impl(
     provider: *const Guid,
     iid: *const Guid,
     out: *mut *mut c_void,
 ) -> HResult {
-    if !out.is_null() {
-        // SAFETY: title passes room for a pointer.
-        unsafe { *out = std::ptr::null_mut() };
-    }
     let (Some(&provider), Some(&iid)) = (unsafe { provider.as_ref() }, unsafe { iid.as_ref() })
     else {
         return NOT_SUPPORTED;
@@ -97,9 +148,22 @@ unsafe extern "win64" fn query_api_impl(
     let mut q = QUERIED.lock().unwrap_or_else(|e| e.into_inner());
     if !q.contains(&(provider, iid)) {
         q.push((provider, iid));
-        eprintln!("gdk: QueryApiImpl provider {provider} iid {iid} -> NOT_SUPPORTED");
+        let kind = if provider == THREADING {
+            "XThreading stub"
+        } else if provider == NETWORKING {
+            "XNetworking stub"
+        } else {
+            "NOT_SUPPORTED"
+        };
+        eprintln!("gdk: QueryApiImpl provider {provider} iid {iid} -> {kind}");
     }
-    NOT_SUPPORTED
+    drop(q);
+    if out.is_null() || (provider != THREADING && provider != NETWORKING) {
+        return NOT_SUPPORTED;
+    }
+    // SAFETY: caller provides room for a pointer.
+    unsafe { *out = area_object() };
+    S_OK
 }
 
 unsafe extern "win64" fn xerror_report(hr: HResult, message: *const c_char) {
