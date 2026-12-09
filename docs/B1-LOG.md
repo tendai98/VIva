@@ -240,3 +240,53 @@ did not pass; likely one of the GDK areas we answered `NOT_SUPPORTED`
 
 Next: disassemble `0x140006170` to identify the flag it reads, then make that
 initialisation succeed (possibly implement the first GDK area).
+
+## GDK areas identified + TLS fix (latest)
+
+Identified the queried interface GUIDs:
+
+| GUID | area |
+|---|---|
+| `073b7dcb-1fcf-4030-94be-e3c9eb623428` | **XThreading** (`IXThreadingImpl`; slot 29 = `XThreadAssertNotTimeSensitive`) |
+| `37e56907-2f10-41e8-b72f-36edb185331a` | **XNetworking** (`XNetworkingImpl`) |
+| `01acd177-91f9-4763-a38e-ccbb55ce32e0` | **GameInput** area |
+
+References found: **WineGDK** (`Weather-OS/WineGDK`, drops through
+`dlls/xgameruntime`, LGPL), **ScarlettX** (`Freminet/ScarlettX`), and Leonida's
+`tests/test_gdk_runtime_calls.py` (a generated slot table: e.g.
+`XThreadingImpl/IXThreadingImpl` slot 29). `QueryApiImpl` ABI:
+`RCX=class id, RDX=iid, R8=out`.
+
+Implemented an XThreading stub object (32 slots, refs + void methods) and
+return `NOT_SUPPORTED` for the other two. The worker-thread assert remains:
+`[struct+0xc] == 0` after DStorage setup.
+
+### Important fix made along the way
+
+**TLS index order:** Windows assigns the **EXE** TLS index 0, then DLLs. We had
+DLLs first, so the exe's `gs:[0x58][0]` pointed at an 8-byte DLL block and
+crashed. Fixed (exe first). Also added `OpenThread` and per-thread
+TLS-callback/`DllMain(DLL_THREAD_ATTACH)` notification for `CreateThread`.
+
+### Next
+
+- Port XThreading/XNetworking/GameInput method tables from WineGDK/Leonida's
+  slot tables (LGPL-compatible).
+- Re-run and identify which area the `[struct+0xc]` check needs.
+
+## Assert follow-up
+
+Returning stubs for XThreading (073b7dcb) and XNetworking (37e56907) does not
+clear the worker-thread assert; the check at `0x142237178` still tests
+`[struct+0xc] != 0` after DirectStorage setup.
+
+The caller computes CPU/thread flags (`r14 & 0x20`, a switch over `r15-1`
+selecting 1/2/4/8/16/32), calls `0x142213030` (writes a global flags word, then
+builds a 16-byte block and calls a constructor), and then asserts a field of
+its own struct. This looks like game-internal CPU-topology/thread setup, not a
+GDK area — likely fed by `GetSystemInfo`/`GetLogicalProcessorInformation` or a
+per-thread field.
+
+Next: inspect the caller's struct origin and the CPU-info APIs it consumes;
+consider richer `GetLogicalProcessorInformation` (cache/NUMA entries) and
+`GetActiveProcessorGroupCount`.
