@@ -111,6 +111,43 @@ fn area_vtable() -> *const usize {
     v.as_ptr()
 }
 
+extern "win64" fn area_out(
+    _this: *mut u8,
+    out: *mut *mut u8,
+    _a: usize,
+    _b: usize,
+) -> i32 {
+    if !out.is_null() {
+        // SAFETY: caller provides an interface out-pointer.
+        unsafe { *out = area_object() as *mut u8 };
+    }
+    0
+}
+
+fn save_vtable() -> *const usize {
+    static V: OnceLock<Box<[usize; 32]>> = OnceLock::new();
+    let v = V.get_or_init(|| {
+        let mut a = [area_method as *const () as usize; 32];
+        a[0] = area_query as *const () as usize;
+        a[1] = area_ref as *const () as usize;
+        a[2] = area_ref as *const () as usize;
+        a[3] = area_out as *const () as usize;
+        Box::new(a)
+    });
+    v.as_ptr()
+}
+
+fn save_object() -> *mut c_void {
+    static O: OnceLock<usize> = OnceLock::new();
+    let p = *O.get_or_init(|| {
+        let b = Box::new(AreaStub {
+            vtable: save_vtable(),
+        });
+        Box::into_raw(b) as usize
+    });
+    p as *mut c_void
+}
+
 fn area_object() -> *mut c_void {
     static O: OnceLock<usize> = OnceLock::new();
     let p = *O.get_or_init(|| {
@@ -136,6 +173,20 @@ const NETWORKING: Guid = Guid {
     data4: [0xb7, 0x2f, 0x36, 0xed, 0xb1, 0x85, 0x33, 0x1a],
 };
 
+const USER: Guid = Guid {
+    data1: 0x01ac_d177,
+    data2: 0x91f9,
+    data3: 0x4763,
+    data4: [0xa3, 0x8e, 0xcc, 0xbb, 0x55, 0xce, 0x32, 0xe0],
+};
+
+const SAVE: Guid = Guid {
+    data1: 0xf4fa_f4d4,
+    data2: 0x2d04,
+    data3: 0x4fce,
+    data4: [0xb3, 0xe0, 0x47, 0x4a, 0x71, 0x3a, 0x3e, 0x84],
+};
+
 unsafe extern "win64" fn query_api_impl(
     provider: *const Guid,
     iid: *const Guid,
@@ -152,17 +203,27 @@ unsafe extern "win64" fn query_api_impl(
             "XThreading stub"
         } else if provider == NETWORKING {
             "XNetworking stub"
+        } else if provider == USER {
+            "XUser stub"
+        } else if provider == SAVE {
+            "storage stub"
         } else {
             "NOT_SUPPORTED"
         };
         eprintln!("gdk: QueryApiImpl provider {provider} iid {iid} -> {kind}");
     }
     drop(q);
-    if out.is_null() || (provider != THREADING && provider != NETWORKING) {
+    if out.is_null() || (provider != THREADING && provider != NETWORKING && provider != SAVE) {
         return NOT_SUPPORTED;
     }
     // SAFETY: caller provides room for a pointer.
-    unsafe { *out = area_object() };
+    unsafe {
+        *out = if provider == SAVE {
+            save_object()
+        } else {
+            area_object()
+        }
+    };
     S_OK
 }
 

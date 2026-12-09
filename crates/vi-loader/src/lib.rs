@@ -78,8 +78,23 @@ pub fn notify_thread_attach() {
     }
 }
 
+fn ignore_traps() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        extern "C" fn handler(_: libc::c_int) {}
+        // SAFETY: install a process-wide SIGTRAP handler that returns, so the
+        // title's debug `int3` asserts become no-ops during bring-up.
+        unsafe {
+            libc::signal(libc::SIGTRAP, handler as libc::sighandler_t);
+        }
+    });
+}
+
 /// Map the exe, map the DLLs it ships (transitively), bind every import.
 pub fn load(bytes: &[u8], exe_path: &Path) -> Result<World> {
+    if std::env::var_os("VI_IGNORE_TRAPS").is_some() {
+        ignore_traps();
+    }
     hle::set_exe_path(exe_path);
     let exe = map::map_only("", exe_path, bytes)?;
     hle::set_image_base(exe.base);
@@ -90,6 +105,10 @@ pub fn load(bytes: &[u8], exe_path: &Path) -> Result<World> {
     load_deps(&exe.info, dir, &mut dlls, &mut seen)?;
 
     let world = World { exe, dlls };
+    if std::env::var_os("VI_DEBUG_BREAK").is_some() {
+        // Debugger aid: break after mapping so breakpoints can be set in title code.
+        unsafe { libc::raise(libc::SIGTRAP) };
+    }
     thunk::bind(&world)?;
 
     hle::register_image(world.exe.base, world.exe.size);

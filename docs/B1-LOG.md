@@ -315,3 +315,24 @@ Next:
    `+0x8/+0xc/+0x10/+0x4c/+0x50`.
 2. Implement the adapter/device identity the table lookup needs, or seed the
    struct from the shipped driver/config data in the game folder.
+
+## Harness attempts for a VNC-testable title (2026-12-09)
+
+Three routes tried:
+
+1. **Wine + packaged Windows build** (b1 and official LarpCity v1.3.0 NVIDIA):
+   runs far (shaders, prompts, RT) then stops at
+   `copies back: no readback buffer ... (WaterTarget) — stopping`.
+   This is a Wine/D3D12 limitation, not the build.
+2. **Proton (GE-Proton11-17) + Linux build**: blocked by the container:
+   `bwrap: No permissions to create a new namespace` (unprivileged user
+   namespaces are denied; `sysctl` is read-only).
+3. **Wine + vkd3d-proton v3.2 DLLs**: `d3d12core.dll.D3D12GetInterface`
+   unimplemented — the override does not take cleanly.
+
+Conclusion: a VNC test of the title needs either (a) user namespaces enabled on
+the pod (Proton), or (b) the native Vulkan backend. The native runtime is the
+committed route.
+
+Enable `VI_IGNORE_TRAPS=1` to pass the title's debug `int3` asserts during
+bring-up.
