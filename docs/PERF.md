@@ -134,3 +134,33 @@ because none of them address that serialisation.
 Meaningful gains need either a CPU with higher single-thread throughput and
 lower memory latency, or the native runtime, which removes the translation
 layer entirely.
+
+## Pod restrictions (not configuration)
+
+Two container restrictions cap what is achievable here. Both are security
+policy on the host, not settings:
+
+1. **`futex_waitv` is blocked by seccomp** — verified directly:
+
+   ```
+   futex_waitv -> -1 errno=1 (Operation not permitted)
+   ```
+
+   This is the syscall Wine needs for **fsync**. It cannot be worked around, so
+   Wine falls back to `wineserver: using server-side synchronization.` and
+   wineserver runs at ~26 % of a core servicing the title's ~60 threads.
+
+2. **Unprivileged user namespaces are denied**, so Proton's pressure-vessel
+   runtime cannot start (`bwrap: No permissions to create a new namespace`).
+   The harness therefore runs Proton's own `wine` binary directly.
+
+Also relevant: a **31-CPU cgroup quota** and `/workspace` on MooseFS.
+
+### What transfers to a normal Linux PC
+
+Pod-specific and would improve: fsync working, no CPU quota, a desktop CPU at
+higher clocks with lower memory latency, local storage, no VM passthrough.
+
+Not pod-specific and would remain: vkd3d-proton's per-draw translation
+(3,400-5,800 draws/frame), Wine's D3D12/DXGI layer, the title's own engine
+CPU cost, and the GPU's 27-32 ms per frame.
