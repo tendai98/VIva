@@ -1,37 +1,52 @@
-# larp
+# v6-engine
 
-A modified version of [VIctory](https://github.com/Marvisak/VIctory), a
-compatibility layer that runs an Xbox Series title natively on Windows from
-files the user supplies.
+A **native Linux compatibility runtime** for the Xbox Series build of a title
+we refer to as **[Title]**. You point it at a game folder you own; it loads and
+runs the title's original x86-64 image on Linux with no Wine at runtime.
 
-**This repository contains no game files, code or assets.** You need your own
-copy of the game. It is not affiliated with or endorsed by the game's
-developer or publisher.
+**Status:** early bring-up (B1). The title maps, runs its CRT and C++
+initialisers, initialises the GDK runtime, and reaches DirectStorage and
+ordinary file I/O. It does not yet present a frame. See `STATUS.md` and
+`docs/B1-LOG.md`.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/larp-*` | the compatibility-layer core (loader/HLE/formats/shader/GPU) |
+| `crates/vi-loader` | Linux PE mapper, TEB/TLS, Win32/CRT/GDK/DStorage HLE |
+| `apps/vi-runtime` | Linux front end that maps and runs the title |
+| `apps/larp-tools` | native analysis CLI (inspect, shader-info, config) |
+| `apps/vi-launcher` | Tauri 2 launcher (GUI) |
+| `docs/` | architecture, boot plan, quality bar, NVIDIA/RT plan, B1 log |
+| `tasks/` | backlog and boot checklist |
+
+## Build
+
+```sh
+export PATH="$HOME/.cargo/bin:$PATH"
+cargo build --release -p vi-runtime
+cargo build --release -p larp-tools
+```
+
+## Run
+
+```sh
+./target/release/vi-runtime /path/to/[Title]/[title].exe
+```
+
+The game folder (with its executable and `.rpf` assets) is **not** part of this
+repository. Supply your own lawful copy.
 
 ## Credits
 
-- **[VIctory](https://github.com/Marvisak/VIctory)** by Marvisak and its
-  contributors is the base of everything here. Licensed GPL-3.0-or-later; so
-  is this fork.
-- **[XCL](https://github.com/ivall/xcl)** by ivall and its contributors
-  (GPL-2.0-only) was used as a reference for how the same title behaves under
-  another layer. Fixes inspired by it were written anew in VIctory's code.
-- **[Darner](https://git.gtahub.st/TrustNo1/Darner)** by TrustNo1 and its
-  contributors (GPL-3.0) is the source of the mouse and keyboard support:
-  the bindings, the 1:1 look hook and the map and menu hooks were ported
-  from its v2026.12.04.01 release.
-
-## Building
-
-Requirements: Windows 10/11 x64, Rust (pinned in `rust-toolchain.toml`), a
-C++17 compiler, and `dxc` (the one `DXC` names, else the newest of the Windows
-Kits, else `dxc` on the path).
-
-```powershell
-cargo build --release -p larp
-target\release\larp.exe run <game dir>\<the title's exe> --execute
-```
+Derived from **VIctory** (Marvisak) and **larp/LarpCity** (gamingwithhomie),
+with references from XCL, Darner, Leonida, VIctory-xmem, WineGDK, ScarlettX and
+vilauncher. Full attribution and third-party licences: **[CREDITS.md](CREDITS.md)**.
 
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+This project contains no game files, code, assets or keys, and is not
+affiliated with or endorsed by [Title]'s developer or publisher.
