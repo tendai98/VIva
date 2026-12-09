@@ -1,6 +1,6 @@
 # Credits
 
-**v6-engine** is a native Linux compatibility runtime for the Xbox Series
+**VIva** is a native Linux compatibility runtime for the Xbox Series
 build of a title the user supplies. Throughout this repository the game is
 referred to as **[Title]**.
 
@@ -46,6 +46,6 @@ were used as code, as a base, or as a direct reference.
 
 - This repository contains **no game files, code, assets, keys or dumps**. You
   must supply your own lawfully obtained copy of [Title].
-- v6-engine is not affiliated with or endorsed by the title's developer,
+- VIva is not affiliated with or endorsed by the title's developer,
   publisher, or any console manufacturer.
 - The runtime is licensed GPL-3.0-or-later; see `LICENSE`.
