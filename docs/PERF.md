@@ -1,90 +1,94 @@
-# Performance notes (test harness, 2025-12-09)
+# Performance notes (test harness)
 
-These are measurements of the **test harness** (Proton's Wine + vkd3d-proton +
-DXVK's dxgi), not the native runtime. They exist to record what the host can
-actually deliver and why.
+Measurements of the **test harness** (Proton's Wine + vkd3d-proton + DXVK's
+dxgi), not the native runtime.
 
 ## Host
 
 | | |
 |---|---|
 | GPU | NVIDIA RTX 3090, 24 GB, driver 595.112.7 |
-| CPU | 2 × AMD EPYC 7H12, 64C/128T each, **2.6 GHz max** |
+| CPU | 2 × AMD EPYC 7H12, but the container is capped at a **31-CPU cgroup quota** |
+| Measured boost under load | ~3.28 GHz (not the 2.6 GHz `cpuinfo_max_freq` reports) |
+| CPU steal | 0 |
 | Console target | Xbox Series X, 8 × Zen 2 @ 3.6 GHz |
-| RAM | 503 GB |
 
-The title is a console build: it is written to use 8 cores at a fixed 3.6 GHz.
-This host gives ~9 cores at 2.6 GHz, i.e. about **72 % of the console's clock**
-before any translation overhead.
+## Methodology correction (important)
 
-## Baseline, in-world (prison interior)
+`settings.ini` is **written by the layer, not read live**. Editing it while the
+title runs does nothing; the layer only applies a change it made itself (its
+F10 menu) or a value present at start (environment variables win).
 
-```
-14.0 fps   71.6 ms/frame   ~3,400 draws/frame
-GPU ~57 % busy   ~9 of 64 cores saturated   12.4 GB VRAM
-```
+An earlier round of tests edited the file live and observed "no change" for
+upscaler, LOD, grass and frame-rate cap. Those were **no-ops**, so the
+conclusion drawn from them ("the GPU is irrelevant, it is purely CPU-bound")
+was wrong. Only these were real measurements:
 
-## What did not help
+- environment variables at launch,
+- a restart after editing the file,
+- runtime thread-affinity changes via `taskset`.
 
-Every graphics-side change produced the **same frame rate to the decimal**,
-which is how the bottleneck was identified as CPU:
-
-| Change | Result |
-|---|---|
-| Upscaler → DLSS, mode performance (¼ the pixels) | 14.0 fps |
-| `object_detail_distance = 0.5`, `grass_lod = 0.5` | 14.0 fps |
-| `small_cull_threshold = 4` | 13.0 fps (draws rose) |
-| `frame_rate = 30` | 14.0 fps |
-
-## What did help
-
-- **Internal render 3840×2160 → 1920×1080.** The title renders at 4K and
-  downscales into a 1080p window, which is 4× wasted GPU work.
-  VRAM fell **12.4 GB → 2.4 GB**; frame rate unchanged (CPU-bound).
-- **Frame generation 2×** (FSR FG): presents ~2 frames per title frame, so
-  ~14 → **~28 presented fps** at unchanged input latency.
-
-## The pipeline cache is the real cost
-
-The layer keeps compiled pipelines as `vkd3d-proton` blobs plus its own
-translated-shader tables. Any change to the **upscaler** invalidates the set:
-a DLSS run grew the manifest from 60,620 to 83,518 pipelines and re-translated
-them at ~230/min, i.e. hours.
-
-Two lessons:
-
-1. **Never change the upscaler casually.** It costs a full re-translation.
-2. **Keep the cache off network storage.** `/workspace` on this pod is
-   MooseFS (`mfs#eu-cz-1.runpod.net`); ~55,000 small files over it ran at
-   ~3.4 pipelines/s. Local disk runs the same cache far faster.
-
-## Layout used for testing
-
-Runtime state lives on local disk; `/workspace` keeps the persistent master.
+## Real numbers, gameplay (stable scenes)
 
 ```
-/home/tendai/run/game            title install (local copy)
-/home/tendai/run/larp            LarpCity v1.3.0
-/home/tendai/run/pfx             Wine prefix (saves live here)
-/home/tendai/larp-cache/pipelines  pipeline/shader cache
-/workspace/VI/...                persistent master copy
+~19-20 fps   50-54 ms/frame   ~5,400-5,800 draws/frame
+GPU 60-78 % busy   10-11 GB VRAM   ~13 CPU cores (title-main)
 ```
 
-`/home/tendai/run/run.sh` starts the title; `/home/tendai/run/sync-back.sh`
-copies saves and settings back to `/workspace`.
+Rendering configuration at the time: output 1920×1080, the title's own FSR
+context at **960×544** internal (max_render=960x544, max_upscale=1920x1080).
 
-Measured: local write 2.8 GB/s, `/workspace` sequential read 520 MB/s.
+Neither side is saturated: GPU ~70 %, CPU ~13 of a 31-core quota. That pattern
+means the frame is a dependency chain — CPU submit → GPU → fence — and the
+cost is latency and synchronisation, not raw throughput.
 
-## Thread placement
+At 4K output the GPU reached 92-99 % and became the limit; at 1080p it drops to
+~70 % and the CPU side matters again. **The bottleneck is scene-dependent.**
 
-The layer can bind the title's threads to host cores to mirror the console:
+## Thread placement: tested, no gain
+
+`LARP_CORES` only accepts `free`. Every numeric value (`8`, `7`, `0-7`,
+`0,1,...,7`) falls through to:
 
 ```
-LARP_CORES=free   nothing bound (default here: all visible cores are identical)
-LARP_CORES=8      console processors 0-7 -> host cores 0-7, one to one
+thread placement: the host's cores are all alike to the process; nothing is bound
 ```
 
-On this host cores 0-7 are one socket across two 4-core CCXes, which matches
-the Series X's 8 cores across two 4-core complexes. The default leaves the
-title's 8 worker threads spread across 16 CCXes, losing shared-L3 locality the
-console build assumes.
+The layer wants heterogeneous cores (performance/efficiency classes) so it can
+pick the "better" ones; a uniform EPYC gives it nothing to choose.
+
+Tested the underlying idea directly instead — `taskset` on all 152 threads at
+runtime, no restart:
+
+| Affinity | fps | ms/frame | draws |
+|---|---|---|---|
+| All 64 CPUs | 13 | 79.1 | 3,752 (transitional scene) |
+| **Cores 0-7** | **18** | **55.3** | **5,837** |
+| Released to 0-63 | 19 | 52.1 | 5,841 |
+
+Same scene at 5,837 vs 5,841 draws: pinning to 8 cores is **not faster**, it is
+marginally slower. The shared-L3 / CCX-locality theory does not hold here.
+
+## Startup cost
+
+Each start verifies the pipeline set: `made=83,675 ... skipped_with_blob=79,150`.
+That takes **~10 minutes** on this host regardless of whether the cache is on
+local disk or in RAM (`/dev/shm`), so it is CPU work in the layer, not I/O.
+Keeping the cache in RAM did not change it.
+
+Practical consequence: **restarts are expensive**. Prefer runtime changes, and
+never kill the process during a compile — unflushed pipeline blobs are lost and
+the work is repeated.
+
+## Frame generation
+
+FSR frame generation is available without changing the upscaler (the title
+already runs a FidelityFX context), reported as:
+
+```
+frame generation by FSR available: at most 1 generated to each frame (2x)
+frame generation off at the start; changed in the layer's menu, made at the first present it is on for
+```
+
+It is not applied by editing `settings.ini` live; use `LARP_FRAME_GENERATION=2x`
+at launch.
