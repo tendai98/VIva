@@ -290,3 +290,28 @@ per-thread field.
 Next: inspect the caller's struct origin and the CPU-info APIs it consumes;
 consider richer `GetLogicalProcessorInformation` (cache/NUMA entries) and
 `GetActiveProcessorGroupCount`.
+
+## Assert: deeper trace
+
+The asserting caller (around `0x142236f40`..`0x142237178`) parses a
+feature table:
+
+- `rsi` is a struct; `[rsi]` points at a sub-struct with:
+  `+0x4c` count, `+0x50` array of `0x18`-byte entries, each with
+  `+0x0` flags, `+0x4` fallback, `+0x8`/`+0xc` ids, `+0x10` a string.
+- the string is `'|'`-separated feature names, `!name` negated
+  (`0x21` check), parsed into a bitmask.
+- `0x142213030` stores a global flags word and builds a 16-byte block.
+- the check is `assert([rsi+0xc] != 0)`.
+
+This is the renderer's **GPU/driver capability table** (vendor/device →
+feature mask), not a GDK area. `[rsi+0xc]` is left zero, so the table/struct was
+never populated — most likely the adapter/device identity step before it
+failed or is stubbed (no DXGI/adapter query yet; `D3D12XboxCreateDevice` is
+still an import stub).
+
+Next:
+1. Find the caller that builds `rsi` (who invokes `0x142236f40`) and what fills
+   `+0x8/+0xc/+0x10/+0x4c/+0x50`.
+2. Implement the adapter/device identity the table lookup needs, or seed the
+   struct from the shipped driver/config data in the game folder.
