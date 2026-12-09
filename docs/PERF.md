@@ -164,3 +164,38 @@ higher clocks with lower memory latency, local storage, no VM passthrough.
 Not pod-specific and would remain: vkd3d-proton's per-draw translation
 (3,400-5,800 draws/frame), Wine's D3D12/DXGI layer, the title's own engine
 CPU cost, and the GPU's 27-32 ms per frame.
+
+## Later results (matched-scene benchmark)
+
+With a benchmark that samples only at a stable draw count (so runs measure the
+same scene), and with the pipeline cache fully warmed:
+
+```
+26 fps   38.2 ms/frame   5,017 draws   GPU 74 %
+22 fps   45.9 ms/frame   3,861 draws   GPU 53 %
+```
+
+Earlier readings of 13-14 fps were taken **while background pipeline compiles
+were still consuming cores**, which is why they were so much lower. The title
+settles at 22-26 fps once the cache is warm.
+
+### Thread topology: tested, no effect
+
+With draw counts matched to within 1 %:
+
+| Config | fps | ms | draws |
+|---|---|---|---|
+| baseline | 22.0 | 45.9 | 3,861 |
+| `WINE_CPU_TOPOLOGY=8:1` | 22.0 | 44.8 | 3,830 |
+
+Identical. The apparent gain in earlier runs was scene variation.
+
+### Sync: all three routes are unavailable
+
+| Mechanism | Blocker |
+|---|---|
+| fsync | needs `futex_waitv`; seccomp returns EPERM |
+| esync | removed from Wine 11; falls back even with 524,288 fds |
+| ntsync | needs `/dev/ntsync`; needs kernel >= 6.14, host is 6.8 |
+
+So `wineserver: using server-side synchronization` is unavoidable on this pod.
