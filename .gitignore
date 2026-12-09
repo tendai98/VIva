@@ -1,0 +1,14 @@
+/target/
+**/target/
+shaders/
+cache/
+data/
+logs/
+game/
+G6/
+wineprefix*/
+*.rpf
+*.zip
+*.log
+*.dmp
+.DS_Store

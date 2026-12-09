@@ -1,0 +1,25 @@
+[package]
+name = "larp-tools"
+description = "Native (non-Windows) analysis front end: inspect, shader-info, config."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Only the platform-neutral crates: no `larp-loader`, `larp-hle` or
+# `larp-gpu`, which are Windows-bound. This binary builds and runs on Linux.
+[dependencies]
+larp-core.workspace = true
+larp-pe.workspace = true
+larp-game.workspace = true
+larp-shader.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+# Used by the reused command modules (`inspect.rs`, `shader.rs`).
+memchr.workspace = true
+walkdir.workspace = true
+blake3.workspace = true
+
+[lints]
+workspace = true

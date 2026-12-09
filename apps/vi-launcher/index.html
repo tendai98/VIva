@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>VI</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #101014; color: #e8e8ee; }
+      main { max-width: 900px; margin: 0 auto; padding: 32px; }
+      h1 { font-size: 22px; letter-spacing: .08em; text-transform: uppercase; }
+      .row { display: flex; gap: 8px; margin: 16px 0; }
+      input { flex: 1; padding: 10px; background: #1b1b22; border: 1px solid #2c2c38; color: inherit; border-radius: 6px; }
+      button { padding: 10px 16px; background: #3d5afe; border: 0; color: #fff; border-radius: 6px; cursor: pointer; }
+      button.secondary { background: #262633; }
+      button:disabled { opacity: .45; cursor: default; }
+      #status { padding: 12px; border-radius: 6px; background: #1b1b22; border: 1px solid #2c2c38; white-space: pre-wrap; }
+      #log { margin-top: 16px; height: 320px; overflow: auto; background: #0b0b0f; border: 1px solid #2c2c38; border-radius: 6px; padding: 12px; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap; }
+      .ok { color: #7ee787; } .bad { color: #ff7b72; } .dim { color: #8b949e; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>VI</h1>
+      <p class="dim">Point at the folder that contains <code>game_scarlett_master.exe</code>.</p>
+      <div class="row">
+        <input id="folder" placeholder="/games/gta6" autocomplete="off" />
+        <button id="check" class="secondary">Check</button>
+      </div>
+      <div id="status">No folder checked yet.</div>
+      <div class="row">
+        <button id="play" disabled>Play</button>
+        <button id="stop" class="secondary" disabled>Stop</button>
+      </div>
+      <div id="log"></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
