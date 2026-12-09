@@ -8,44 +8,59 @@ dxgi), not the native runtime.
 | | |
 |---|---|
 | GPU | NVIDIA RTX 3090, 24 GB, driver 595.112.7 |
-| CPU | 2 × AMD EPYC 7H12, but the container is capped at a **31-CPU cgroup quota** |
+| CPU | 2 × AMD EPYC 7H12, container capped at a **31-CPU cgroup quota** |
 | Measured boost under load | ~3.28 GHz (not the 2.6 GHz `cpuinfo_max_freq` reports) |
 | CPU steal | 0 |
 | Console target | Xbox Series X, 8 × Zen 2 @ 3.6 GHz |
 
-## Methodology correction (important)
+## Methodology corrections (read this first)
 
-`settings.ini` is **written by the layer, not read live**. Editing it while the
-title runs does nothing; the layer only applies a change it made itself (its
-F10 menu) or a value present at start (environment variables win).
+1. **`settings.ini` is written by the layer, not read live.** Editing it while
+   the title runs does nothing. A value only takes effect if it was present at
+   start, or if the layer's own menu wrote it. Environment variables win over
+   the file.
+   An early round of tests edited the file live and observed "no change" for
+   upscaler, LOD, grass and frame-rate cap. Those were **no-ops**, and the
+   conclusion drawn from them ("purely CPU-bound, the GPU is irrelevant") was
+   wrong. Only env-at-launch, restart-after-edit, and runtime `taskset` results
+   below are real.
+2. **Killing the process during a compile loses unflushed pipeline blobs**, so
+   the work is repeated next start. Never kill mid-compile.
 
-An earlier round of tests edited the file live and observed "no change" for
-upscaler, LOD, grass and frame-rate cap. Those were **no-ops**, so the
-conclusion drawn from them ("the GPU is irrelevant, it is purely CPU-bound")
-was wrong. Only these were real measurements:
+## Where the frame time goes
 
-- environment variables at launch,
-- a restart after editing the file,
-- runtime thread-affinity changes via `taskset`.
-
-## Real numbers, gameplay (stable scenes)
+Stable gameplay, `LARP_GPU_TIMING=1`:
 
 ```
-~19-20 fps   50-54 ms/frame   ~5,400-5,800 draws/frame
-GPU 60-78 % busy   10-11 GB VRAM   ~13 CPU cores (title-main)
+frame            69.4 ms
+  on the GPU     27-32 ms
+  preparing       8-11 ms
+  unaccounted    ~28 ms   (title CPU + submission + synchronisation)
 ```
 
-Rendering configuration at the time: output 1920×1080, the title's own FSR
-context at **960×544** internal (max_render=960x544, max_upscale=1920x1080).
+**The GPU is idle roughly half of every frame.** Neither side saturates: GPU
+32-78 % depending on scene, CPU ~13 cores of a 31-core quota. The frame is a
+dependency chain — CPU submit, GPU work, fence, next frame — and the cost is
+latency and synchronisation, not raw throughput.
 
-Neither side is saturated: GPU ~70 %, CPU ~13 of a 31-core quota. That pattern
-means the frame is a dependency chain — CPU submit → GPU → fence — and the
-cost is latency and synchronisation, not raw throughput.
+Resulting rates: **14-20 fps**, scene-dependent (14 fps in dense interiors,
+19-20 fps in lighter scenes).
 
-At 4K output the GPU reached 92-99 % and became the limit; at 1080p it drops to
-~70 % and the CPU side matters again. **The bottleneck is scene-dependent.**
+Rendering configuration: output 1920×1080, the title's own FSR context at
+**960×544** internal (`max_render=960x544 max_upscale=1920x1080`).
 
-## Thread placement: tested, no gain
+## Levers tested
+
+| Lever | Result |
+|---|---|
+| Output 4K → 1920×1080 | **Helps GPU-bound scenes** (VRAM 12.8 → 10.3 GB; GPU 92-99 % → 32-78 %) |
+| Upscaler | Already at 960×544 internal via the title's own FSR |
+| `LARP_CORES` / core pinning | **No gain** (see below) |
+| FSR frame generation 2× | **No gain**, slightly worse (see below) |
+| `LARP_WAIT_SPIN_US` | **No gain** (see below) |
+| Ray-traced shadows off | **No gain** (see below) |
+
+### Thread placement
 
 `LARP_CORES` only accepts `free`. Every numeric value (`8`, `7`, `0-7`,
 `0,1,...,7`) falls through to:
@@ -57,38 +72,65 @@ thread placement: the host's cores are all alike to the process; nothing is boun
 The layer wants heterogeneous cores (performance/efficiency classes) so it can
 pick the "better" ones; a uniform EPYC gives it nothing to choose.
 
-Tested the underlying idea directly instead — `taskset` on all 152 threads at
-runtime, no restart:
+Tested the idea directly instead — `taskset` on all 152 threads at runtime:
 
 | Affinity | fps | ms/frame | draws |
 |---|---|---|---|
-| All 64 CPUs | 13 | 79.1 | 3,752 (transitional scene) |
+| All 64 CPUs | 13 | 79.1 | 3,752 *(transitional)* |
 | **Cores 0-7** | **18** | **55.3** | **5,837** |
 | Released to 0-63 | 19 | 52.1 | 5,841 |
 
-Same scene at 5,837 vs 5,841 draws: pinning to 8 cores is **not faster**, it is
-marginally slower. The shared-L3 / CCX-locality theory does not hold here.
+Same scene, 5,837 vs 5,841 draws: pinning to 8 cores is **not faster**. The
+shared-L3 / CCX-locality theory does not hold here.
 
-## Startup cost
+### Frame generation
 
-Each start verifies the pipeline set: `made=83,675 ... skipped_with_blob=79,150`.
-That takes **~10 minutes** on this host regardless of whether the cache is on
-local disk or in RAM (`/dev/shm`), so it is CPU work in the layer, not I/O.
-Keeping the cache in RAM did not change it.
-
-Practical consequence: **restarts are expensive**. Prefer runtime changes, and
-never kill the process during a compile — unflushed pipeline blobs are lost and
-the work is repeated.
-
-## Frame generation
-
-FSR frame generation is available without changing the upscaler (the title
-already runs a FidelityFX context), reported as:
+FSR FG is available without changing the upscaler (the title already runs a
+FidelityFX context):
 
 ```
 frame generation by FSR available: at most 1 generated to each frame (2x)
-frame generation off at the start; changed in the layer's menu, made at the first present it is on for
+FSR frame generation: context made picture=1920x1080 render=960x544
 ```
 
-It is not applied by editing `settings.ini` live; use `LARP_FRAME_GENERATION=2x`
-at launch.
+It initialises but does not add presented frames:
+
+| Config | presented |
+|---|---|
+| FG off | 19-20 fps |
+| FG 2× on | 13-14 fps |
+
+Median present interval stayed 58-75 ms instead of halving. Net negative;
+reverted.
+
+### Wait polling
+
+```
+LARP_WAIT_SPIN_US was clamped requested_us=2000 max_us=200
+opt-in title wait polling enabled ... spin_us=200
+```
+
+Frame time unchanged: 69.4 ms with polling vs 69.7 ms without.
+
+### Ray-traced shadows
+
+`rt_dynamic_shadows`, `rt_directional_shadows`, `rt_local_shadows` all `off`:
+14 fps / 69.1 ms vs 14 fps / 69.7 ms. No effect, so RT was restored.
+
+## Startup cost
+
+Each start verifies the pipeline set:
+`made=83,675 ... skipped_with_blob=79,150`. Observed **130 s to ~10 min**,
+varying with what was left unflushed. Keeping the cache in RAM (`/dev/shm`)
+did not help — it is CPU work inside the layer, not I/O.
+
+## Conclusion
+
+On this host the harness lands at **14-20 fps**. The limit is the cost of
+translating a console title's per-frame CPU submission through Wine and
+vkd3d-proton while the GPU waits. No configuration lever tested moves it,
+because none of them address that serialisation.
+
+Meaningful gains need either a CPU with higher single-thread throughput and
+lower memory latency, or the native runtime, which removes the translation
+layer entirely.
