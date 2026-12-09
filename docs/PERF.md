@@ -199,3 +199,67 @@ Identical. The apparent gain in earlier runs was scene variation.
 | ntsync | needs `/dev/ntsync`; needs kernel >= 6.14, host is 6.8 |
 
 So `wineserver: using server-side synchronization` is unavoidable on this pod.
+
+## Driving input (important for automation)
+
+Synthetic X events do **not** reach the title. `xdotool key` with Return, Space
+and F7 all produced no response, with the game window focused and confirmed as
+the X input focus; only a real mouse click registered (it gave focus). This is
+why every scripted attempt to advance past the account picker failed.
+
+The layer provides its own mechanism: **`LARP_INPUT_SCRIPT`**, which plays a
+script on **a virtual pad in slot 0** ("played on pad slot 0, which is connected
+from now on"). Its grammar, from the binary's own messages, uses steps named
+`press`, `down`, `up`, `stick` and `trigger`, timestamps as `<seconds>s` or
+`f<frame>`, and `l`/`r` for one axis. Errors are reported per token.
+
+So automation must drive the pad, not the keyboard. Benchmarking that needs to
+get past the account picker should use `LARP_INPUT_SCRIPT`, not `xdotool`.
+
+## VNC and the network link
+
+The pod maps exactly three ports: **40052** (SSH), **40054** (VNC) and
+**40058** (noVNC). Every other port times out and mappings cannot be added on a
+managed cloud pod. That rules out **Sunshine/Moonlight**, which needs UDP
+47998-48000 plus TCP 47984/47989/48010, even though the RTX 3090 has NVENC
+(`h264_nvenc`, `hevc_nvenc`, `av1_nvenc` all present).
+
+Consequences for a poor link:
+
+- **noVNC is the worst option**: it re-encodes TigerVNC updates as browser JPEG
+  and carries them over WebSocket, so there are two lossy hops plus browser
+  decode. A native client is much cheaper.
+- Native client settings that matter: VNC, quality "Poor (fastest)", **16 bpp**
+  colour, compression 1, clipboard/file transfer off. 16 bpp alone roughly
+  halves the bytes.
+- The desktop is 1920x1080 and the game window 1864x1019. Running the title at
+  1280x720 with a matching display cuts the pixels VNC must encode by ~2.2x and
+  GPU work by ~2x.
+- At ~200 ms RTT, latency dominates regardless of frame rate: 24 fps cannot feel
+  smooth. Lower resolution and a native 16 bpp client are the only real levers.
+
+## Additional levers tested (matched scenes)
+
+| Lever | fps | ms | draws | Verdict |
+|---|---|---|---|---|
+| baseline | 22.0 | 45.9 | 3,861 | - |
+| `WINE_CPU_TOPOLOGY=8:1` | 22.0 | 44.8 | 3,830 | no gain |
+| `async_compute_enabled` + `transfer_queues_enabled` off | 21.0 | 47.4 | 3,896 | no gain |
+
+`frame_rate = 30` was not measured: the run sampled the menu (11 draws) instead
+of a scene, so the result is invalid and needs repeating with a stricter scene
+check.
+
+## On the "crash" at gameplay handover
+
+Reported twice, but no evidence of a crash was found:
+
+- `crashes.log` unchanged since 09:44 (before the DXGI/vkd3d pairing was fixed)
+- no crash dump in the following hours
+- no page fault, unhandled exception, device-lost or `0x887A0005` in any log
+- logs end mid-frame, which is what `SIGKILL` looks like
+
+The benchmark kills and relaunches the title between runs, and the kill falls
+roughly 50 s after the first cutscene starts - which is near the handover. That
+is the most likely explanation, but it has not been disproven: it needs one run
+with a person in control and nothing scripted touching the process.
