@@ -12,3 +12,4 @@ wineprefix*/
 *.log
 *.dmp
 .DS_Store
+dist/
