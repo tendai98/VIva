@@ -105,3 +105,39 @@ timing that decides whether the shader reaches it.
 (without the inert `LARP_SHADER_NAMES`) reproduces the pass, and measure the
 frame-rate cost of the instrumentation so we know whether this is shippable or
 only a diagnostic.
+
+## Run 3 (confirmation)
+
+Third run with HAVEN also passed the cutscene. No crash events.
+
+| | Failing runs | HAVEN (3 runs) |
+|---|---|---|
+| Peak SM | 100 % held 6-11 s | 89 %, 89 %, **94 %** |
+| Samples at >= 95 % SM | many | **0, 0, 0** |
+| Crashes | device lost | **0** |
+
+```
+without LARP_CARD_TIMES:  ~10 runs, all crashed at the same cutscene
+with    LARP_CARD_TIMES:    3 runs, all passed, peak SM never above 94 %
+```
+
+## The cost of the workaround
+
+The instrumentation inflates the layer's CPU submission path, which shows up as
+`preparing` in the per-frame log:
+
+| | preparing per frame | in-scene fps |
+|---|---|---|
+| Without `LARP_CARD_TIMES` | ~6-9 ms | 22-26 |
+| HAVEN | **12-18.6 ms** | ~18-19 |
+
+So the frame-rate dip is the diagnostic overhead on the CPU side, not extra GPU
+work (GPU stays at 3-9 ms per frame).
+
+## Next: a cheaper timing perturbation
+
+The protection comes from changed submission timing, not from the measurements
+themselves. `LARP_ONE_QUEUE=1` collapses the title's compute queues onto the
+graphics queue, which is a real timing/topology change at essentially no cost.
+If it reproduces the protection, the workaround becomes shippable; if not,
+HAVEN stays as the fallback via `restore-HAVEN.sh`.
