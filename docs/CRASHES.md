@@ -109,3 +109,62 @@ does.
 The TDR registry values were reverted at the same time for the same reason:
 they were applied together with the NVAPI change, so their effect cannot be
 separated, and a working launch matters more than an unproven mitigation.
+
+## Crash hunt: full test matrix (2026-12-10)
+
+Deterministic repro: the plane-in-the-sky daylight cutscene (clouds). Every
+attempt produced the same signature.
+
+```
+host GPU device removed: 0x887A0005, 11 submissions sent ahead of 255-257 lists
+preceded by a ~20 s stall: "no frame begun for 20 s", threads in CardWait/LineWait
+fps decay immediately before: 24 -> 24 -> 21 -> 17.5, then loss
+vkd3d-proton: "Failed to wait for Vulkan timeline semaphore, vr -4"
+              (vr -4 = VK_ERROR_DEVICE_LOST)
+no vkd3d fault report -> a hang, not a bad memory access
+no Xid visible (container has no /dev/kmsg, no journald)
+```
+
+### What was tried, and what happened
+
+| Configuration | Result |
+|---|---|
+| Baseline (1080p output, RT default, volumetrics default) | crash |
+| `volumetrics_quality = low`, `volumetrics_lighting_quality = low` | crash |
+| RT shadows off (`rt_directional`, `rt_dynamic`, `rt_local`) | crash (and passed this scene on one earlier run — intermittent) |
+| 1280x720 output (640x368 internal via FSR), RT shadows off, volumetrics low, `stream_budget = 2000`, RT pool 1024 MB | crash |
+| `LARP_SHADER_REPLACE=0` (all 86 replacements disabled) | crash |
+| `LARP_ALLOW_NO_RT=1` | no effect: only honoured when the GPU lacks DXR |
+
+### What is ruled out
+
+- **Raw GPU cost.** It still crashed at 640x368 with the GPU almost idle
+  (9.6-9.8 GB of 23.6 GB VRAM, card well under its limits).
+- **Ray-traced shadows**, **volumetrics**, **the layer's replacement shaders**.
+- **VRAM exhaustion** (never above ~9.8 GB of 23.6 GB).
+- **Hardware fault** (no Xid, GPU healthy at 36 C, no retired pages).
+- **An invalid GPU access** (vkd3d reported no fault, only device loss after a
+  stall).
+
+### What that leaves
+
+A hang that is *resolution-independent* and *intermittent*, always preceded by
+the same progressive slowdown. That profile fits a compute pass that fails to
+terminate — most likely in the translation of the title's own shaders, not in
+any layer feature that can be switched off.
+
+`LARP_ALLOW_NO_RT` cannot force RT off on a DXR-capable GPU, so the ray-tracing
+path cannot be excluded this way. The layer offers no other switch.
+
+### Next steps, in order of value
+
+1. **Run it on a real desktop.** Same vkd3d-proton, same translation, but fsync
+   works, no CPU quota, and a much faster core — different timing. If it does
+   not hang there, the pod was the trigger. If it does, the translation is
+   confirmed as the cause. This is the only test that separates the two, and it
+   costs one command with the v0.4.0 package.
+2. **`LARP_SHADER_LOOP_LIMIT` + `LARP_LOOP_REPORT`** (diagnostics build): caps
+   translated loops and reports which shader hits the cap. This names the guilty
+   shader instead of guessing. It changes shader translation, so the whole shader
+   cache rebuilds once (roughly an hour).
+3. Report upstream to larp/LarpCity with this log and the reproduction.
