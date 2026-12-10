@@ -1,0 +1,77 @@
+# Known-good configuration (2026-12-10)
+
+The title got **past the cutscene that had crashed ~10 times in a row** with this
+configuration. It is recorded here because it is the first reproducible
+configuration that runs the game, and because the reason it works is itself
+diagnostic.
+
+## The configuration
+
+| | |
+|---|---|
+| LarpCity | **v1.3.0** (the Windows FULL build) |
+| Proton | **GE-Proton11-17-x86_64** |
+| vkd3d-proton | 3.2 |
+| NVIDIA driver | 595.112.7 |
+| Display | 1920x1080 (Xtigervnc `:1`) |
+| Ray tracing | on, tier 1.1, positions pool 512 MB |
+
+Environment:
+
+```sh
+LARP_CARD_TIMES=1       # per-frame GPU timing - the functional change
+LARP_SHADER_NAMES=1     # inert in this build (produced no output)
+WINEPREFIX=/home/tendai/run/pfx
+LARP_PIPELINE_CACHE_DIR=/dev/shm/larp-pipelines
+VKD3D_CONFIG=dxr
+```
+
+Title settings in force: `resolution = 1920x1080`, `first_person = off`;
+everything else at the title's own defaults. `frame_rate = 60`,
+`stream_budget = default`.
+
+Launch it with:
+
+```sh
+/home/tendai/run/run-stable.sh
+```
+
+## Why this is interesting
+
+`LARP_SHADER_NAMES` did nothing (0 lines in the log). So the only functional
+difference from the crashing runs is **`LARP_CARD_TIMES=1`**, which makes the
+layer take per-frame GPU timing measurements. That adds work to the submission
+path, which changes **timing**.
+
+That matters because the crash is otherwise consistent with an infinite GPU
+loop (100% SM, ~0% memory, until the driver reclaims the context). A change that
+only perturbs timing should not defeat a genuine infinite loop. So this result
+suggests the stall is a **race or timing-sensitive condition**, not a pure
+runaway loop — or that the loop is entered from a timing-dependent state.
+
+The earlier observation that the *same* configuration both passed and crashed
+once supports that reading.
+
+## Caveats — this is not yet proven
+
+- It passed once. The identical configuration had also passed once before,
+  without the flags. One pass is not proof.
+- The instrumentation costs frame rate (measured ~12-22 fps in gameplay versus
+  22-26 without).
+- It has not been shown which part of `LARP_CARD_TIMES` matters, or whether a
+  cheaper disturbance would do the same thing.
+
+## Next steps
+
+1. Run several sessions with this profile and count how often the cutscene
+   passes, versus the unflagged profile. That turns an anecdote into a rate.
+2. If it holds, find the cheapest disturbance that keeps it stable (for example
+   a small deliberate delay in the submission path) so the frame rate does not
+   pay for diagnostics.
+3. Otherwise, the desktop test and the upstream report remain the fallbacks.
+
+## Reproducing the files
+
+`docs/profiles/known-good-2026-12-10/` holds the exact `settings.ini`,
+`options.ini`, `controls.ini` and `PROFILE.txt` captured while the game was
+running.

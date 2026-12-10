@@ -1,0 +1,20 @@
+Known-good profile, captured while the game was RUNNING past the crash point.
+Date: 2026-12-10
+
+LarpCity:        v1.3.0 (Linux/Windows FULL, from /home/tendai/run/Larp)
+Proton:          GE-Proton11-17-x86_64
+vkd3d-proton:    3.2
+NVIDIA driver:   595.112.7
+Display:         1920x1080 (Xtigervnc :1)
+
+Launch:  /home/tendai/run/run-stable.sh
+Env that mattered:
+  LARP_CARD_TIMES=1      (per-frame GPU timing; changes submission timing)
+  LARP_SHADER_NAMES=1    (inert in this build - produced no output)
+WINEPREFIX=/home/tendai/run/pfx
+LARP_PIPELINE_CACHE_DIR=/dev/shm/larp-pipelines
+VKD3D_CONFIG=dxr
+
+settings.ini options in force: resolution=1920x1080, first_person=off
+options.ini: frame_rate = 60, stream_budget = default
+Ray tracing: on (tier 1.1), positions pool 512 MB
