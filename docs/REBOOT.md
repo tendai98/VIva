@@ -72,3 +72,26 @@ mappings cannot be added, which rules out Sunshine/Moonlight.
   of small files.
 - First start after a cache change verifies pipelines and takes a while
   (minutes). Later starts are faster.
+
+## HAVEN - the known-good configuration
+
+`HAVEN` is the verified-working setup: it runs the title past the cutscene that
+had crashed roughly ten times in a row (2 of 2 runs passed, peak GPU 89% SM,
+never the 100% burst). When any experiment breaks something, restore it:
+
+```sh
+/home/tendai/run/restore-HAVEN.sh          # restore settings and launch
+/home/tendai/run/restore-HAVEN.sh --files  # restore settings only
+```
+
+Copies live in:
+
+| Path | What |
+|---|---|
+| `/home/tendai/run/profiles/HAVEN` | live profile (settings, options, controls, profile notes) |
+| `/workspace/VI/HAVEN` | persistent copy for this pod |
+| `docs/profiles/HAVEN/` | copy in the repo |
+
+The functional part of HAVEN is `LARP_CARD_TIMES=1`: extra per-frame GPU timing
+work that changes submission timing and keeps the runaway shader from engaging.
+See `docs/WORKAROUND.md`.

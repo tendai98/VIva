@@ -1,0 +1,28 @@
+HAVEN - the verified-working configuration (codename HAVEN)
+Captured: 2026-12-10
+
+STATUS: runs the title past the cutscene that had crashed ~10/10 times.
+        2 of 2 runs passed with this profile; peak GPU 89% SM (never 100%).
+
+LarpCity:       v1.3.0 Windows FULL   (/home/tendai/run/Larp)
+Proton:         GE-Proton11-17-x86_64  (/home/tendai/run/GE-Proton11-17-x86_64)
+vkd3d-proton:   3.2
+NVIDIA driver:  595.112.7  (RTX 3090, 24 GB)
+Display:        Xtigervnc :1, 1920x1080
+
+ENVIRONMENT (the functional part):
+  LARP_CARD_TIMES=1        per-frame GPU timing; this is what changes submission
+                           timing and keeps the runaway shader from engaging
+  LARP_SHADER_NAMES=1      inert in this build, kept because it was present when
+                           the pass was verified
+  WINEPREFIX=/home/tendai/run/pfx
+  LARP_PIPELINE_CACHE_DIR=/dev/shm/larp-pipelines
+  VKD3D_CONFIG=dxr
+
+TITLE SETTINGS (settings.ini):  resolution=1920x1080, first_person=off
+                                everything else at the title defaults
+OPTIONS (options.ini):          frame_rate = 60, stream_budget = default
+RAY TRACING:                    on, tier 1.1, positions pool 512 MB
+
+TO RESTORE:   /home/tendai/run/restore-HAVEN.sh
+TO LAUNCH:    /home/tendai/run/run-stable.sh
