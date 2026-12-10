@@ -245,3 +245,76 @@ off**.
    `LARP_LOOP_REPORT` to name the program and `LARP_SHADER_LOOP_LIMIT` to bound
    the loop. That is the shortest route to an actual fix, and it is a build
    flag, not a code change.
+
+## Building LarpCity with diagnostics (done, 2026-12-10)
+
+The release build has the useful switches compiled out. A diagnostics build was
+produced here from source, cross-compiled on Linux:
+
+```
+source:  github.com/larpcity/larp, branch release/v1.3.0, commit f2d29fea
+command: cargo xwin build --target x86_64-pc-windows-msvc \
+             --profile diag -p larp --features diagnostics
+```
+
+Host prerequisites that were needed (each was a separate failure on the way):
+
+| Need | Why |
+|---|---|
+| `cargo-xwin` + `rustup target add x86_64-pc-windows-msvc` | MSVC cross toolchain |
+| **`--target` passed explicitly** | without it, cargo compiled for the Linux host, and every Windows-only API "went missing" |
+| `clang-cl` >= 19 | the MSVC STL headers reject anything older (`STL1000`) |
+| `llvm-ar` 19 | `cc-rs` needs the archive tool for the target |
+| `dxc` 1.10 | the build compiles the HLSL shader replacements to DXIL |
+| `DXC=<path>/dxc` | how the build finds it |
+
+Output: `target/x86_64-pc-windows-msvc/diag/larp.exe` (23 MB). It runs under the
+existing Proton setup, reports `larp build dev`, keeps ray tracing on, and
+**the loop report works**:
+
+```
+DEBUG loopreport: translated loops stopped by the iteration limit are named
+                  (LARP_LOOP_REPORT)
+```
+
+Our plain `--release` build of the same commit also works (18 MB), but its hash
+differs from the published one (`486050EC...`), as expected from a different
+clang/VS/DXC.
+
+## What the diagnostics build found
+
+With the default limit (4096 iterations per lane per entry) **one** program hit
+the cap, 13 s before the device was lost:
+
+```
+WARN loopreport: a translated loop was stopped by the iteration limit
+     hash=1f1fbd86759b3da2  loop_at=0x1198
+     loops=1 programs=1
+```
+
+- `1f1fbd86759b3da2` is a **replacement** compute shader (LarpCity ships a 12 KB
+  hand-written DXIL for it), and it appears in the hung submissions (4 mentions).
+- So the loop exists in both code paths: with replacements on and off, the same
+  program runs and the same loop exceeds 4096 iterations.
+
+## The cap is not a fix
+
+Lowering `LARP_SHADER_LOOP_LIMIT` to 64 capped *many* programs at once
+(`bba90b2f0ff2eada @0x9c8`, `ce30cb330ef34306 @0xac8`, `919bafe017d59512 @0xb08`,
+and more). The picture became unusable and **the crash still happened**.
+
+That means most of the title's loops legitimately exceed 64 iterations, and the
+hang is not a loop that a global cap can absorb. The loop in `1f1fbd86...` is
+real, data-driven and expensive; starving it destroys the effect without
+preventing the device loss.
+
+## Where this leaves the diagnosis
+
+- A single program and loop are implicated with a concrete offset
+  (`1f1fbd86759b3da2`, DXIL offset `0x1198`), but capping cannot fix it.
+- The underlying cause is most likely the data driving that loop (bounds or
+  termination values arriving wrong after translation), not the loop's shape.
+- Fixing it needs a change to that replacement shader or to the translation,
+  i.e. upstream work. Everything reachable from this pod has now been tried:
+  settings, replacements, timing switches, other versions, and a full
+  diagnostics build.
