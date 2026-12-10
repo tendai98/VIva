@@ -109,6 +109,9 @@ if [ ! -d "$PREFIX/drive_c/windows" ]; then
   "$PROTON/files/bin/wine" wineboot -u >/dev/null 2>&1
   "$PROTON/files/bin/wineserver" -w 2>/dev/null
   [ -d "$SYS32" ] || die "prefix creation failed"
+  # Give slow frames room instead of a device removal (the layer reads these).
+  "$PROTON/files/bin/wine" reg add 'HKLM\System\CurrentControlSet\Control\GraphicsDrivers' /v TdrLevel /t REG_DWORD /d 3 /f >/dev/null 2>&1
+  "$PROTON/files/bin/wine" reg add 'HKLM\System\CurrentControlSet\Control\GraphicsDrivers' /v TdrDelay /t REG_DWORD /d 60 /f >/dev/null 2>&1
 fi
 
 # ---------------------------------------------------------------- host DLLs
@@ -126,6 +129,8 @@ copy_if "$DEFPFX/d3dcompiler_47.dll"     "$SYS32/d3dcompiler_47.dll"
 copy_if "$DEFPFX/libvkd3d-1.dll"         "$SYS32/libvkd3d-1.dll"
 copy_if "$DEFPFX/libvkd3d-shader-1.dll"  "$SYS32/libvkd3d-shader-1.dll"
 copy_if "$DEFPFX/libvkd3d-utils-1.dll"   "$SYS32/libvkd3d-utils-1.dll"
+# NVAPI (Proton ships it); lets the layer see the NVIDIA card where it can
+copy_if "$PROTON/files/lib/wine/nvapi/x86_64-windows/nvapi64.dll" "$SYS32/nvapi64.dll"
 [ -f "$LARP/bin/dxgi.dll" ] || copy_if "$DXVK/dxgi.dll" "$LARP/bin/dxgi.dll"
 
 # ---------------------------------------------------------------- settings
