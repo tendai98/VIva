@@ -75,3 +75,33 @@ once supports that reading.
 `docs/profiles/known-good-2026-12-10/` holds the exact `settings.ini`,
 `options.ini`, `controls.ini` and `PROFILE.txt` captured while the game was
 running.
+
+## Reproducibility check (2026-12-10, second run)
+
+Attempt 2 with the same profile also passed the cutscene. The GPU log is the
+interesting part:
+
+| | Failing runs | Passing runs (with `LARP_CARD_TIMES=1`) |
+|---|---|---|
+| Peak SM | **100 %** held for 6-11 s | **89 %**, never reached 100 % |
+| Samples at >= 90 % SM | many | **0** |
+| Crash events | device lost | **0** |
+
+Distribution over ~800 one-second samples: `90+: 0, 60-89: 68, 30-59: 112, <30: 619`.
+
+So the runaway burst did not happen at all — the game did not merely survive the
+loop, the loop never ran. Tally so far:
+
+```
+without LARP_CARD_TIMES:  ~10 runs, all crashed at the same cutscene
+with    LARP_CARD_TIMES:    2 runs, both passed, peak SM 89 %
+```
+
+This is consistent with a **timing-dependent entry** into the bad state: the
+instrumentation adds per-frame work to the submission path and perturbs the
+timing that decides whether the shader reaches it.
+
+`n = 2`. Suggestive, not proof. Next: confirm that `LARP_CARD_TIMES=1` alone
+(without the inert `LARP_SHADER_NAMES`) reproduces the pass, and measure the
+frame-rate cost of the instrumentation so we know whether this is shippable or
+only a diagnostic.
