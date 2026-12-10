@@ -141,3 +141,38 @@ themselves. `LARP_ONE_QUEUE=1` collapses the title's compute queues onto the
 graphics queue, which is a real timing/topology change at essentially no cost.
 If it reproduces the protection, the workaround becomes shippable; if not,
 HAVEN stays as the fallback via `restore-HAVEN.sh`.
+
+## Isolating the protective variable
+
+Tally after testing every switch that actually engages (several others are
+compiled out and do nothing):
+
+| Configuration | Peak SM | Samples >= 95 % | Outcome |
+|---|---|---|---|
+| No flags | 100 % | many | crash (~10/10) |
+| `LARP_WAIT_SPIN_US=200` (engaged) | **100 %** | 5 | **crash** |
+| `LARP_OPT_LIST_REUSE=0` (engaged, `on=false`) | **100 %** | 11 | **crash** (fast: ~30 fps, good draw counts) |
+| `LARP_ONE_QUEUE=1` | — | — | **inert** (no "host queues: one") |
+| **HAVEN: `LARP_CARD_TIMES=1`** | 89 / 89 / 94 % | **0** | **pass (3/3)** |
+
+So the protection is specific to what `LARP_CARD_TIMES` does: it adds per-frame
+timing work to the submission path. Two switches that add analogous CPU work or
+submissions (`LIST_REUSE=0`, `SKIP_UNTOUCHED_LISTS`) do **not** reproduce it, and
+wait polling does not either.
+
+### The trade-off, stated plainly
+
+| | fps | stability at the cutscene |
+|---|---|---|
+| HAVEN (`CARD_TIMES=1`) | ~18-19 in scene | 3/3 passes, peak SM never above 94 % |
+| No flags | ~22-26 in scene | crashes ~10/10 |
+
+The cost is the instrumentation itself: `preparing` rises from ~6-9 ms to
+12-18.6 ms per frame of layer CPU time. That is the price of the workaround.
+
+### One idea left, if wanted
+
+`frame_rate = 30` in `options.ini` changes the title frame cadence (33 ms
+target instead of 60) and therefore the submission timing, at essentially no
+cost. It has not been tested for stability. It is the last cheap candidate
+before accepting HAVEN as the workaround.
