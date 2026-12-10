@@ -176,3 +176,42 @@ The cost is the instrumentation itself: `preparing` rises from ~6-9 ms to
 target instead of 60) and therefore the submission timing, at essentially no
 cost. It has not been tested for stability. It is the last cheap candidate
 before accepting HAVEN as the workaround.
+
+### `frame_rate = 30` (final cheap candidate): negative
+
+Applied and confirmed (`frame interval: asked by the title interval=33.333ms`),
+`CARD_TIMES` off. Result:
+
+```
+peak SM 100%, 6 samples >= 95%, crash 0x887A0005 at the same cutscene
+```
+
+So frame pacing does not avoid the bad state either.
+
+### Summary of the isolation
+
+| Configuration | Peak SM | >=95% | Outcome |
+|---|---|---|---|
+| No flags | 100 % | many | crash (~10/10) |
+| `LARP_WAIT_SPIN_US=200` | 100 % | 5 | crash |
+| `LARP_OPT_LIST_REUSE=0` | 100 % | 11 | crash |
+| `frame_rate=30` | 100 % | 6 | crash |
+| `LARP_ONE_QUEUE=1` | - | - | inert |
+| **HAVEN: `LARP_CARD_TIMES=1`** | 89/89/94 % | **0** | **pass 3/3** |
+
+Only `LARP_CARD_TIMES` avoids the burst. It is not "more CPU work" or "more
+submissions" in general - two switches that add those did not help.
+
+## Two supported profiles
+
+| Profile | Launch | Behaviour |
+|---|---|---|
+| **HAVEN** | `/home/tendai/run/run-stable.sh` | passes the cutscene 3/3; pays instrumentation cost in `preparing` (12-18.6 ms per frame) |
+| **FAST** | `/home/tendai/run/run-fast.sh` | highest frame rate and draw counts; crashes at the cutscene (peak SM 100 %) |
+
+Switching is one command, and `restore-HAVEN.sh` restores HAVEN from any state.
+
+Note on frame-rate figures: medians taken across a whole session are dominated
+by the menu, where the title sits at its 30 fps cap, so they do not compare
+profiles well. The reliable difference measured between them is the layer CPU
+time in `preparing`, not the headline fps.

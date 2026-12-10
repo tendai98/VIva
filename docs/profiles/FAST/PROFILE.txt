@@ -1,0 +1,24 @@
+FAST - the fast-but-unstable configuration
+Captured: 2026-12-10
+
+STATUS: highest frame rate and draw counts observed, but the GPU runaway burst
+        DOES occur at the plane/cloud cutscene and the title dies there.
+        Measured: peak SM 100%, 11 samples at 95%+, crash 0x887A0005.
+
+LarpCity:       v1.3.0 Windows FULL   (/home/tendai/run/Larp)
+Proton:         GE-Proton11-17-x86_64
+vkd3d-proton:   3.2
+NVIDIA driver:  595.112.7  (RTX 3090)
+Display:        Xtigervnc :1, 1920x1080
+
+ENVIRONMENT:
+  LARP_OPT_LIST_REUSE=0    disables the command-list reset/recycle fast path
+  WINEPREFIX=/home/tendai/run/pfx
+  LARP_PIPELINE_CACHE_DIR=/dev/shm/larp-pipelines
+  VKD3D_CONFIG=dxr
+
+This profile is only worth using where the bad cutscene is NOT reached, or for
+measuring performance. To get past it, use HAVEN (restore-HAVEN.sh).
+
+TO LAUNCH:   /home/tendai/run/run-fast.sh
+TO GET STABLE: /home/tendai/run/restore-HAVEN.sh
