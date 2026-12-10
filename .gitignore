@@ -13,3 +13,4 @@ wineprefix*/
 *.dmp
 .DS_Store
 dist/
+vendor/

@@ -84,3 +84,28 @@ per lane; a much lower value would show up as a visual defect instead of a hang.
 The GPU hang is plausible on this pod specifically because the driver is under a
 container with no TDR semantics of its own, and Wine's device-lost path is what
 surfaces it. A desktop may present the same content differently.
+
+## Regression: installing `nvapi64.dll` disables ray tracing
+
+Installing Proton's `nvapi64.dll` into the prefix (`system32` and beside
+`larp.exe`) **breaks the title at launch**:
+
+```
+WARN  host ray tracing: off, the title's build, rehydrate and copy calls make
+      no structures, and the dispatches of the programs translated with host queries ...
+ERROR copies back: no readback buffer for a texture the CPU reads by address
+      (WaterTarget): no host copy of the texture; stopping
+```
+
+With `nvapi64.dll` present the layer reports **host ray tracing off**, the
+title's ray-tracing structures are never made, and the CPU readback of
+`WaterTarget` therefore has no host copy. This is the same failure mode the
+plain-Wine attempts hit at the very start of the project.
+
+Removing the file restores `host ray tracing: on ... tier=1.1` and the title
+launches normally. **Do not install `nvapi64.dll`.** The launcher no longer
+does.
+
+The TDR registry values were reverted at the same time for the same reason:
+they were applied together with the NVAPI change, so their effect cannot be
+separated, and a working launch matters more than an unproven mitigation.

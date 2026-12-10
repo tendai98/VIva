@@ -26,6 +26,10 @@ PROTON=${VIVA_PROTON:-$VIVA_HOME/proton/$PROTON_VER}
 LARP=${VIVA_LARP:-$VIVA_HOME/larp/Larp}
 CACHE=$VIVA_HOME/cache
 
+# Files bundled next to the script (bundle/vendor) are used instead of downloads.
+SELF_DIR=$(cd "$(dirname "$0")" && pwd)
+VENDOR=${VIVA_VENDOR:-$SELF_DIR/../vendor}
+
 say() { printf '\033[1m[viva]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[viva] %s\033[0m\n' "$*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -54,35 +58,48 @@ fi
 
 # ---------------------------------------------------------------- proton
 if [ ! -x "$PROTON/files/bin/wine" ]; then
-  say "provisioning Proton ($PROTON_VER, ~600 MB download, once)"
   mkdir -p "$VIVA_HOME/proton" || die "cannot create $VIVA_HOME/proton"
   TMP=$(mktemp -d)
-  if have curl; then curl -fL --retry 3 -o "$TMP/p.tar.gz" "$PROTON_URL" || die "download failed"
-  elif have wget; then wget -O "$TMP/p.tar.gz" "$PROTON_URL" || die "download failed"
-  else die "need curl or wget"; fi
-
-  if have curl; then curl -fsL -o "$TMP/p.sha512" "$PROTON_SUM_URL" 2>/dev/null; fi
-  if [ -s "$TMP/p.sha512" ]; then
-    EXPECT=$(cut -d' ' -f1 "$TMP/p.sha512")
-    GOT=$(sha512sum "$TMP/p.tar.gz" | cut -d' ' -f1)
-    [ "$EXPECT" = "$GOT" ] || die "checksum mismatch for Proton"
-    say "checksum ok"
+  PKG=$TMP/p.tar.gz
+  SUM=$TMP/p.sha512
+  if [ -f "$VENDOR/GE-Proton11-17-x86_64.tar.gz" ]; then
+    say "using bundled Proton ($PROTON_VER)"
+    cp "$VENDOR/GE-Proton11-17-x86_64.tar.gz" "$PKG"
+    [ -f "$VENDOR/GE-Proton11-17-x86_64.sha512sum" ] && cp "$VENDOR/GE-Proton11-17-x86_64.sha512sum" "$SUM"
+  else
+    say "provisioning Proton ($PROTON_VER, ~600 MB download, once)"
+    if have curl; then curl -fL --retry 3 -o "$PKG" "$PROTON_URL" || die "download failed"
+    elif have wget; then wget -O "$PKG" "$PROTON_URL" || die "download failed"
+    else die "need curl or wget"; fi
+    if have curl; then curl -fsL -o "$SUM" "$PROTON_SUM_URL" 2>/dev/null; fi
   fi
-  tar -xzf "$TMP/p.tar.gz" -C "$VIVA_HOME/proton" || die "extract failed"
+  if [ -s "$SUM" ]; then
+    EXPECT=$(cut -d' ' -f1 "$SUM")
+    GOT=$(sha512sum "$PKG" | cut -d' ' -f1)
+    [ "$EXPECT" = "$GOT" ] || die "checksum mismatch for Proton"
+    say "Proton checksum ok"
+  fi
+  tar -xzf "$PKG" -C "$VIVA_HOME/proton" || die "extract failed"
   rm -rf "$TMP"
   [ -x "$PROTON/files/bin/wine" ] || die "Proton did not unpack as expected"
 fi
 
 # ---------------------------------------------------------------- larpcity
 if [ ! -f "$LARP/bin/larp.exe" ]; then
-  say "provisioning LarpCity ($LARP_VER, ~250 MB download, once)"
   mkdir -p "$VIVA_HOME/larp" || die "cannot create $VIVA_HOME/larp"
   TMP=$(mktemp -d)
-  if have curl; then curl -fL --retry 3 -o "$TMP/larp.zip" "$LARP_URL" || die "download failed"
-  elif have wget; then wget -O "$TMP/larp.zip" "$LARP_URL" || die "download failed"
-  else die "need curl or wget"; fi
+  ZIP=$TMP/larp.zip
+  if [ -f "$VENDOR/larp-v1.3.0-windows-FULL.zip" ]; then
+    say "using bundled LarpCity ($LARP_VER)"
+    cp "$VENDOR/larp-v1.3.0-windows-FULL.zip" "$ZIP"
+  else
+    say "provisioning LarpCity ($LARP_VER, ~130 MB download, once)"
+    if have curl; then curl -fL --retry 3 -o "$ZIP" "$LARP_URL" || die "download failed"
+    elif have wget; then wget -O "$ZIP" "$LARP_URL" || die "download failed"
+    else die "need curl or wget"; fi
+  fi
   have unzip || die "need 'unzip' to unpack LarpCity"
-  unzip -q "$TMP/larp.zip" -d "$VIVA_HOME/larp" || die "unzip failed"
+  unzip -q "$ZIP" -d "$VIVA_HOME/larp" || die "unzip failed"
   rm -rf "$TMP"
   [ -f "$LARP/bin/larp.exe" ] || die "LarpCity did not unpack as expected"
 fi
@@ -109,9 +126,8 @@ if [ ! -d "$PREFIX/drive_c/windows" ]; then
   "$PROTON/files/bin/wine" wineboot -u >/dev/null 2>&1
   "$PROTON/files/bin/wineserver" -w 2>/dev/null
   [ -d "$SYS32" ] || die "prefix creation failed"
-  # Give slow frames room instead of a device removal (the layer reads these).
-  "$PROTON/files/bin/wine" reg add 'HKLM\System\CurrentControlSet\Control\GraphicsDrivers' /v TdrLevel /t REG_DWORD /d 3 /f >/dev/null 2>&1
-  "$PROTON/files/bin/wine" reg add 'HKLM\System\CurrentControlSet\Control\GraphicsDrivers' /v TdrDelay /t REG_DWORD /d 60 /f >/dev/null 2>&1
+  # No TDR registry overrides: untested on this host and bundled with the NVAPI
+  # change that broke DXR detection. See docs/CRASHES.md.
 fi
 
 # ---------------------------------------------------------------- host DLLs
@@ -129,9 +145,9 @@ copy_if "$DEFPFX/d3dcompiler_47.dll"     "$SYS32/d3dcompiler_47.dll"
 copy_if "$DEFPFX/libvkd3d-1.dll"         "$SYS32/libvkd3d-1.dll"
 copy_if "$DEFPFX/libvkd3d-shader-1.dll"  "$SYS32/libvkd3d-shader-1.dll"
 copy_if "$DEFPFX/libvkd3d-utils-1.dll"   "$SYS32/libvkd3d-utils-1.dll"
-# NVAPI (Proton ships it); lets the layer see the NVIDIA card where it can
-copy_if "$PROTON/files/lib/wine/nvapi/x86_64-windows/nvapi64.dll" "$SYS32/nvapi64.dll"
 [ -f "$LARP/bin/dxgi.dll" ] || copy_if "$DXVK/dxgi.dll" "$LARP/bin/dxgi.dll"
+# Do NOT install Proton's nvapi64.dll here: with it present the layer reports
+# host ray tracing off and the title dies on "no readback buffer (WaterTarget)".
 
 # ---------------------------------------------------------------- settings
 [ -f "$LARP/controls.ini" ] || cp "$LARP/controls.example.ini" "$LARP/controls.ini" 2>/dev/null
