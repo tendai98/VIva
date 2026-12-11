@@ -407,3 +407,52 @@ maintainer's own note that in #1072 the LDS guard alone still hung and only the
 | `/workspace/VI/SRC/larp-src-all.branches.bundle` | full git bundle: upstream `main`, `debug/skip-programs`, `build/main-plane` |
 | `/workspace/VI/LOGS/` | compressed evidence logs (crash traces, dmon GPU traces, skip tests) |
 | `/workspace/VI/SESSIONS/final-2026-12-11/` | settings, options, controls, launchers at the end of the session |
+
+## Upstream follow-up: it is a census, not one program (2026-12-11)
+
+The maintainer's second reply reframes the remaining work. Key facts from it:
+
+- **No public raw-load guard exists.** `e07a678d3f79d4cd` appears on `main` only in
+  `by_hash/stripped_gone.rs`. #3531 explicitly does not touch it, and #2410 left
+  it out deliberately because there was no independently verified rule. The
+  guard that worked in #1072 was a local patch by @Elinchi on v1.1.12.
+- **Our skip result agrees with their reading.** We removed both named programs
+  entirely and the shot still hung, so no guard on those two can achieve more.
+  The rest of the hang on this build is in other programs.
+- **#1072 Update 4 variants** (their A/B on a 3090):
+
+  | Variant | Guards | Program set | Result |
+  |---|---|---|---|
+  | A | LDS **and** raw-load | census of **965** programs | passed |
+  | B | LDS only | same 965 | hung |
+  | C | LDS **and** raw-load | **125** programs | passed |
+
+  `main` has **29** `IDLE_LDS_READS` entries today, so most of the census never
+  landed.
+
+- **Reproducing the census** needs translation on a 32-lane host:
+  `set_host_max_wave(32)` plus the view-heap limits. Variants A and C showed
+  artefacts on the water in the boat scene after the shot.
+- @fragro's raw-load fault (#1365) came from **loaded data**, not idle lanes, so
+  the idle-lane guard may not cover that case.
+
+So the next experiment, when hardware is available, is **not** "obtain the guard
+for `e07a678d3f79d4cd`" but "obtain or rebuild the census and apply both guards
+across it". That is a translator-scale change, not a one-shader patch.
+
+Their own `LARP_CARD_TIMES=1` test at a different hang (the opening credits) still
+hung — one run, different scene and build — so it neither supports nor refutes a
+timing mechanism for the plane shot. Our 3-of-3 pass should likewise be read as a
+workaround for that shot on this hardware, not as evidence of the mechanism.
+
+### Status
+
+The GPU this was investigated on has been retired; no further runs are possible
+here without new hardware. Everything needed to resume is preserved:
+
+- This repository, branch `archive/session-2026-12-11`: the stock v1.3.0 binary,
+  the `main` build, the diagnostics build, the skip-hook build, the decal stub
+  `.dxil`, the LarpCity git bundle with `debug/skip-programs` and
+  `build/main-plane`, and the crash/`dmon` logs.
+- A mirror of the above plus the game saves on the server described in
+  `archive/README.md`'s session notes.
