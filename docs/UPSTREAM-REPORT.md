@@ -1,3 +1,5 @@
+> Posted upstream: https://github.com/larpcity/larp/issues/5809 (open, labelled linux-proton + windows-nvidia)
+
 # GPU device removal (0x887A0005) at one cutscene — diagnostics build, evidence, and what was excluded
 
 **Build:** LarpCity v1.3.0, Windows FULL, source `release/v1.3.0` @ `f2d29fea`
