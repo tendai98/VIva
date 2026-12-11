@@ -318,3 +318,45 @@ preventing the device loss.
   i.e. upstream work. Everything reachable from this pod has now been tried:
   settings, replacements, timing switches, other versions, and a full
   diagnostics build.
+
+## Stub experiment: `1f1fbd86759b3da2` exonerated (2026-12-11)
+
+A diagnostic stub was built for the strongest remaining suspect, the projected
+decal classification pass:
+
+- Source: `shaders/replace/1f1fbd86759b3da2.compute.hlsl` in the LarpCity tree
+- Stub: after reading the tile word, it marks the tile empty and returns. The
+  rest of `main` is left reachable through a condition that cannot hold for a
+  real tile word (`word != 0x7fffffff`), so dxc cannot strip any view and the
+  interface stays valid. Compiled with the build's own flags:
+
+  ```
+  dxc -nologo -T cs_6_6 -E main -HV 2021 -O3 -Qstrip_reflect -Qstrip_debug \
+      -I shaders/replace  stub_1f1f.hlsl -Fo 1f1fbd86759b3da2.compute.dxil
+  ```
+
+  Result: 12,296 bytes vs the original 12,208 - interface intact.
+
+- It was accepted and used:
+
+  ```
+  INFO shader_replace: shader replaced hash="1f1fbd86759b3da2" stage="compute"
+       file=...\Larp-stub\bin\shader-replace\1f1fbd86759b3da2.compute.dxil
+  ```
+
+- **The title still crashed at the same cutscene**: peak SM 100 %, 10 samples at
+  95 %+, `0x887A0005`.
+
+So the decal classification pass is **not** the cause, despite appearing in the
+hung submissions. Removing its work entirely changes nothing.
+
+### What this means for the remaining hunt
+
+- "Present in a hung frame" is not evidence: a frame contains thousands of
+  programs and 30+ command lists.
+- The loop guard does not cover replacement shaders, so a hang inside one of the
+  86 replacements would leave no report. The stub technique above is the way to
+  test any of them: build a no-op that keeps the interface, swap the `.dxil`,
+  confirm the `shader replaced` line, and reproduce.
+- That is a mechanical, repeatable procedure now, but it is one play-through per
+  candidate, and 86 candidates remain.
