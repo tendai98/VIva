@@ -21,7 +21,8 @@ artefacts that are not normally committed.
 | `larp-main.exe` | built from upstream `main` `d8d21dec` — contains #3531 ("guard plane-shot idle LDS reads"); still hangs here |
 | `larp-diag.exe` | `--profile diag --features diagnostics`: loop report active, readback buffers for `WaterTarget` |
 | `larp-skip.exe` | `debug/skip-programs`: `LARP_SKIP_PROGRAMS=<hashes>` drops named programs through the existing "does not translate, draws dropped" path |
-| `stub-1f1fbd86759b3da2.compute.dxil` | no-op replacement for the projected-decal classification pass, interface preserved |
+| `stub-1f1fbd86759b3da2.compute.dxil` | the actual stub: a no-op replacement for the projected-decal classification pass, interface preserved. Drop it into `Larp/bin/shader-replace/` beside a stock build |
+| `larp-stub.exe` | same binary as stock — the stub is the `.dxil` above, not the exe |
 
 ## Restoring the source
 
