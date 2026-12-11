@@ -360,3 +360,50 @@ hung submissions. Removing its work entirely changes nothing.
   confirm the `shader replaced` line, and reproduce.
 - That is a mechanical, repeatable procedure now, but it is one play-through per
   candidate, and 86 candidates remain.
+
+## Upstream lead tested (2026-12-11)
+
+A maintainer replied on the upstream issue and identified this as the "plane
+shot" hang from their #1072: an early-story aerial shot over the city, right
+before the boat scene. Two programs were named there from Nsight Aftermath:
+
+| Program | Fault | Status upstream |
+|---|---|---|
+| `bad01f53f53248e5` | out-of-range LDS read by lanes outside EXEC | guard merged in #3531, landed **after** v1.3.0 |
+| `e07a678d3f79d4cd` | misaligned `vec4` raw buffer load by such lanes | guard **never landed** |
+
+Both programs are present in our hung frame. `bad01f53f53248e5` does not appear
+anywhere in the v1.3.0 source tree, which is consistent with its guard landing
+later.
+
+### Tests and results
+
+| Test | Result |
+|---|---|
+| Skip both programs at runtime (`LARP_SKIP_PROGRAMS=bad01f53...,e07a678...`, v1.3.0) | **crash** — both confirmed skipped, and neither appeared in the hung lists |
+| Build `main` `d8d21dec` (contains #3531, "guard plane-shot idle LDS reads") | launches, RT on, **crash** at the shot |
+| `main` + `VKD3D_DISABLE_EXTENSIONS=VK_NV_raw_access_chains` | **crash** |
+
+So #3531 is necessary-looking but **not sufficient** here, and avoiding raw
+access chains does not cover the remaining fault either. This matches the
+maintainer's own note that in #1072 the LDS guard alone still hung and only the
+(unmerged) raw-load guard got through.
+
+### Tooling built along the way
+
+- `LARP_SKIP_PROGRAMS=<hashes>` (branch `debug/skip-programs`, ~30 lines in
+  `crates/larp-gpu/src/pipeline.rs`): drops named programs through the existing
+  "does not translate, its pipelines' draws are dropped" path. Verified working.
+- `LARP_SHADER_SAVE=<dir>`: dumps every translated shader by hash (used to find
+  programs used at startup).
+- Stub technique for replacements: compile a modified HLSL with the build's own
+  dxc flags, keeping the rest of `main` reachable so the interface survives.
+
+### Preserved artefacts
+
+| Path | Contents |
+|---|---|
+| `/workspace/VI/BUILDS/` | `larp-diag.exe`, `larp-skip.exe`, `larp-main.exe`, stock v1.3.0, the stub replacement `.dxil`, SHA-256 sums |
+| `/workspace/VI/SRC/larp-src-all.branches.bundle` | full git bundle: upstream `main`, `debug/skip-programs`, `build/main-plane` |
+| `/workspace/VI/LOGS/` | compressed evidence logs (crash traces, dmon GPU traces, skip tests) |
+| `/workspace/VI/SESSIONS/final-2026-12-11/` | settings, options, controls, launchers at the end of the session |
